@@ -146,9 +146,6 @@ CREATE TABLE dim_creator                            -- SCD type 2
     is_current            Bool,
     crm_internal_id       UInt64,
     handle                String,
-    display_name          String,
-    gender                LowCardinality(String),
-    birth_year            Nullable(UInt16),
     country_code          LowCardinality(String),
     province_code         LowCardinality(String),
     joined_at             DateTime64(3, 'UTC'),
@@ -172,6 +169,19 @@ CREATE TABLE dim_creator                            -- SCD type 2
 )
 ENGINE = ReplacingMergeTree(_version)
 ORDER BY (creator_id, valid_from);
+
+CREATE TABLE dim_creator_pii                        -- personal data, restricted access
+(
+    creator_id            String,
+    display_name          String,
+    gender                LowCardinality(String),   -- MALE, FEMALE, OTHER, UNKNOWN
+    birth_year            Nullable(UInt16),
+    _batch_id             String,
+    _ingested_at          DateTime64(3, 'UTC'),
+    _version              UInt64
+)
+ENGINE = ReplacingMergeTree(_version)
+ORDER BY creator_id;
 
 CREATE TABLE dim_video
 (
@@ -396,6 +406,7 @@ CREATE TABLE fact_finance_payout_month
     _version            UInt64
 )
 ENGINE = ReplacingMergeTree(_version)
+PARTITION BY month_key
 ORDER BY (month_key, creator_id);
 
 CREATE TABLE fact_fund_budget_month
@@ -502,7 +513,6 @@ CREATE TABLE mart_creator_month
     qualified_watch_ms       UInt64,
     payout_prev_vnd          Nullable(Decimal(18,0)),  -- NULL = no payout last month
     topup_prev_vnd           Nullable(Decimal(18,0)),
-    audit_adjustment_vnd     Decimal(18,0),
     carry_in_vnd             Decimal(18,0),
     _version                 UInt64
 )
@@ -687,7 +697,6 @@ CREATE TABLE dss_run_creator_payout
     run_id                  String,
     month_key               UInt32,
     creator_id              String,
-    segment_code            LowCardinality(String),
     tier_at_start           LowCardinality(String),
     dominant_category_code  LowCardinality(String),
     is_eligible             Bool,
@@ -715,6 +724,7 @@ CREATE TABLE dss_settlement_ledger                  -- approved payout runs only
     traffic_date        Date,
     settlement_type     LowCardinality(String),     -- PAID, HELD, RELEASED, ADJUSTED
     qviews_settled      Decimal(18,4),
+    gross_qviews        UInt64,                     -- G of the creator-category-day when it was settled
     rate_vnd_per_k      Nullable(Decimal(18,6)),    -- r_c x (1 + beta)
     amount_vnd_exact    Decimal(24,6),
     recorded_at         DateTime64(3, 'UTC')
@@ -742,8 +752,8 @@ ORDER BY (month_key, object_type, object_id, kpi_name, dimension_name, dimension
 SELECT
     creator_id,
     traffic_date,
-    argMax(account_status, recorded_at)        AS account_status,
-    argMax(invalid_traffic_ratio, recorded_at) AS invalid_traffic_ratio
+    argMax(account_status, (recorded_at, revision))        AS account_status,
+    argMax(invalid_traffic_ratio, (recorded_at, revision)) AS invalid_traffic_ratio
 FROM fact_fraud_audit_version
 WHERE traffic_date BETWEEN {month_start:Date} AND {month_end:Date}
   AND recorded_at <= {tau:DateTime64(3)}

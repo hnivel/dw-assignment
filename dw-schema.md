@@ -1,6 +1,8 @@
 # Data Warehouse Schema: Creator Resource Allocation DSS
 
-Full DDL (40 tables, runnable): [dw-schema-ddl.sql](dw-schema-ddl.sql). This page explains the design in short.
+**Version:** 1.1 (changelog at the end)
+
+Full DDL (41 tables, runnable): [dw-schema-ddl.sql](dw-schema-ddl.sql). This page explains the design in short.
 
 ---
 
@@ -37,6 +39,7 @@ Column lists of each source: Appendix A.
 | Creator id | `123`, `cr_000123`, `CR000123` | → `CR000123`; every seen id is stored in `map_creator_identity` |
 | Video id | `v000123456`, `V000123456` | → lower case |
 | Impression has no creator | S2 | Look up the creator through the video |
+| Video not known yet | Impression or play of a video not yet in `dim_video` | Do not load it into core; put it in `stg_rejected` with `rule_id = 'NO_CREATOR'` and retry on the next run |
 | Time | epoch ms, Vietnam-time `DATETIME`/`TIMESTAMP`, `INT` 20260901, text `dd/MM/yyyy` | Store time in UTC (`_at`), day in Vietnam time (`_date`) |
 | Units | seconds, % | → milliseconds, ratio 0 to 1 |
 | Codes | `Gold`, `OK`, `foryou`, `ENDED`, `tier_1` | → `T1`, `CLEAN`, `FOR_YOU`, `TERMINATED`, `T1` |
@@ -46,6 +49,7 @@ Column lists of each source: Appendix A.
 | Audit corrections | Revision 1, 2 | **Keep all** (needed to know what was known at payout time) |
 | Text | Vietnamese in two encodings | Normalize to NFC |
 | Bad rows | cannot parse | Move to `stg_rejected` with the reason, never drop silently |
+| Recomputing a month | Category remapped; Finance re-sends a month | Rebuild the **whole month** and swap it in (replace the month partition), never upsert row by row: rows whose key changed or disappeared would otherwise stay |
 
 ---
 
@@ -60,6 +64,7 @@ Column lists of each source: Appendix A.
 | `dim_creator` | creator **version** (history kept) | tier, contract status, joined date, province, manager, payout method, `valid_from`/`valid_to` |
 | `dim_video` | video | creator, category, duration, published date, status |
 | `dim_category`, `dim_segment`, `dim_surface`, `dim_audit_status`, `dim_viewer` | code | names and flags |
+| `dim_creator_pii` | creator | display name, gender, birth year (restricted access) |
 | `map_category`, `map_creator_identity` | source code | source value → standard value |
 
 ### Facts
@@ -88,9 +93,9 @@ Column lists of each source: Appendix A.
 | `mart_segment_month` | segment × month | Exposure input: impressions, watch time, payout per 1,000 impressions |
 | `mart_dq_result` | check × run | Data-quality results |
 | `dss_payout_policy`, `dss_exposure_plan` | parameter set | What the decision maker chose |
-| `dss_payout_run`, `dss_run_*`, `dss_exposure_plan_segment` | run, run × creator, plan × segment | Solver results |
+| `dss_payout_run`, `dss_run_*`, `dss_exposure_plan_segment` | run, run × creator, plan × segment | Solver results. Every solver run gets a **new** `run_id`; results are never re-written under an old one |
 | `dss_decision_status_event` | status change | Draft → approved history |
-| `dss_settlement_ledger` | creator × category × day paid | What was paid, for later corrections |
+| `dss_settlement_ledger` | creator × category × day paid | What was paid (views, rate, and G at payment time), for later corrections |
 | `dss_kpi_result` | KPI value | All KPIs, one row each |
 
 ---
@@ -102,7 +107,7 @@ These queries show that the schema answers every question of the spec (Q1 to Q15
 | ID | Question | Main tables |
 | --- | --- | --- |
 | Q1 | Monthly payout input per creator × category | `fact_creator_category_daily`, `fact_fraud_audit_version`, `dss_settlement_ledger` → `mart_creator_category_month` |
-| Q2 | Monthly payout input per creator | `dim_creator`, `fact_fraud_audit_version`, `fact_finance_payout_month` → `mart_creator_month` |
+| Q2 | Monthly payout input per creator | `dim_creator`, `fact_fraud_audit_version`, `fact_finance_payout_month` → `mart_creator_month` (the audit adjustment comes from Q8 when the run is built) |
 | Q3 | Solver input for one policy | marts, `dss_payout_policy`, `dss_run_category_rpm` |
 | Q4 | KPIs of a payout run | `dss_run_*` → `dss_kpi_result` |
 | Q5 | Compare runs | `dss_kpi_result`, `dss_run_category_rpm` |
@@ -114,7 +119,7 @@ These queries show that the schema answers every question of the spec (Q1 to Q15
 | Q11 | Approve and export the payout file | `dss_decision_status_event`, `dss_run_creator_payout`, `dim_creator` |
 | Q12 | Segment baseline | `dim_creator`, `fact_creator_category_daily`, `dss_run_creator_payout` → `mart_segment_month` |
 | Q13 | Exposure LP input and trade-off table | `mart_segment_month`, `dss_exposure_plan*` |
-| Q14 | Exposure plan vs actual | `dss_exposure_plan_segment`, `fact_exposure_delivered_daily`, `dss_run_creator_payout` |
+| Q14 | Exposure plan vs actual | `dss_exposure_plan*`, `dim_creator`, `fact_impression_event`, `dss_run_creator_payout` |
 | Q15 | New-creator cohort | `dim_creator`, `dim_video`, `fact_creator_category_daily`, `dss_run_creator_payout` |
 | X1 to X6 | Extra analyses | see §5.3 |
 
@@ -130,8 +135,8 @@ INSERT INTO mart_creator_category_month
 WITH
 audit AS (
     SELECT creator_id, traffic_date,
-           argMax(account_status, recorded_at)        AS status,
-           argMax(invalid_traffic_ratio, recorded_at) AS ivt
+           argMax(account_status, (recorded_at, revision))        AS status,
+           argMax(invalid_traffic_ratio, (recorded_at, revision)) AS ivt
     FROM fact_fraud_audit_version
     WHERE recorded_at <= {tau:DateTime64(3)}
     GROUP BY creator_id, traffic_date
@@ -196,7 +201,8 @@ SELECT {snapshot_id:String}, toYYYYMM({month_start:Date}), creator_id, category_
 FROM this_month AS t
 FULL OUTER JOIN released AS r USING (creator_id, category_code)
 LEFT JOIN videos AS v USING (creator_id, category_code)
-LEFT JOIN with_views AS w USING (creator_id, category_code);
+LEFT JOIN with_views AS w USING (creator_id, category_code)
+SETTINGS join_use_nulls = 0;
 ```
 
 **Q2. Monthly payout input per creator.** Uses the creator version valid at month start (or the first version in the month for creators who joined mid-month).
@@ -206,7 +212,7 @@ INSERT INTO mart_creator_month
     (snapshot_id, month_key, creator_id, creator_valid_from, tier_at_start, contract_status_at_start,
      joined_date, tenure_days_at_start, is_suspended, clean_days, flagged_days, suspended_days, pending_days,
      videos_published, active_days, categories_count, dominant_category_code, gross_qviews, net_qviews_k,
-     impressions, qualified_watch_ms, payout_prev_vnd, topup_prev_vnd, audit_adjustment_vnd, carry_in_vnd, _version)
+     impressions, qualified_watch_ms, payout_prev_vnd, topup_prev_vnd, carry_in_vnd, _version)
 WITH
 version_at_start AS (
     SELECT creator_id,
@@ -219,7 +225,7 @@ version_at_start AS (
     GROUP BY creator_id
 ),
 audit AS (
-    SELECT creator_id, traffic_date, argMax(account_status, recorded_at) AS status
+    SELECT creator_id, traffic_date, argMax(account_status, (recorded_at, revision)) AS status
     FROM fact_fraud_audit_version
     WHERE recorded_at <= {tau:DateTime64(3)}
       AND traffic_date BETWEEN {month_start:Date} AND {month_end:Date}
@@ -277,7 +283,6 @@ SELECT {snapshot_id:String}, toYYYYMM({month_start:Date}), v.creator_id,
        c.gross_qviews, c.total_net_qviews_k, c.impressions, c.qualified_watch_ms,
        if(p.paid_creator_id = '', NULL, p.gross_payout_vnd),
        if(p.paid_creator_id = '', NULL, p.topup_vnd),
-       0,                                     -- filled from Q8 (re-insert with a higher _version)
        pr.carry_out_vnd,
        toUInt64(toUnixTimestamp64Milli(now64(3)))
 FROM version_at_start AS v
@@ -285,7 +290,8 @@ LEFT JOIN audit_days  AS ad  ON ad.creator_id = v.creator_id
 LEFT JOIN activity    AS act ON act.creator_id = v.creator_id
 LEFT JOIN by_category AS c   ON c.creator_id = v.creator_id
 LEFT JOIN prev_payout AS p   ON p.paid_creator_id = v.creator_id
-LEFT JOIN prev_run    AS pr  ON pr.creator_id = v.creator_id;
+LEFT JOIN prev_run    AS pr  ON pr.creator_id = v.creator_id
+SETTINGS join_use_nulls = 0;
 ```
 
 **Q3. Solver input for one policy.** Engagement bonus, weighted views, eligibility, protection and floor per creator × category; then last month's approved RPM.
@@ -414,33 +420,32 @@ LEFT JOIN mart_creator_category_month AS m FINAL
 WHERE c.run_id = {run_id:String} AND c.creator_id = {creator_id:String};
 ```
 
-**Q8. Audit adjustment.** Days already paid whose audit changed after payment, settled at the rate of their first payment.
+**Q8. Audit adjustment.** Days already paid whose audit changed after payment, settled at the rate of their first payment. Views are taken from the ledger (G at payment time), so later corrections of view counts do not leak into the adjustment.
 
 ```sql
 WITH
 audit AS (
     SELECT creator_id, traffic_date,
-           argMax(account_status, recorded_at)        AS status,
-           argMax(invalid_traffic_ratio, recorded_at) AS ivt
+           argMax(account_status, (recorded_at, revision))        AS status,
+           argMax(invalid_traffic_ratio, (recorded_at, revision)) AS ivt
     FROM fact_fraud_audit_version
     WHERE recorded_at <= {tau:DateTime64(3)} AND traffic_date < {month_start:Date}
     GROUP BY creator_id, traffic_date
 ),
 paid AS (
     SELECT creator_id, category_code, traffic_date,
-           sum(qviews_settled)                                                          AS paid_qviews,
-           argMinIf(rate_vnd_per_k, recorded_at, settlement_type IN ('PAID', 'RELEASED')) AS first_rate
+           sum(qviews_settled)                                                             AS paid_qviews,
+           argMinIf(gross_qviews, recorded_at, settlement_type IN ('PAID', 'RELEASED'))    AS gross_at_payment,
+           argMinIf(rate_vnd_per_k, recorded_at, settlement_type IN ('PAID', 'RELEASED'))  AS first_rate
     FROM dss_settlement_ledger
     WHERE traffic_date < {month_start:Date}
     GROUP BY creator_id, category_code, traffic_date
     HAVING countIf(settlement_type IN ('PAID', 'RELEASED')) > 0
 )
 SELECT p.creator_id,
-       round(sum((if(a.status IN ('CLEAN', 'FLAGGED'), toDecimal64(d.qualified_views, 0) * (1 - a.ivt), 0) - p.paid_qviews)
-                 / 1000 * ifNull(p.first_rate, 0)))                                    AS audit_adjustment_vnd
+       round(sum((if(a.status IN ('CLEAN', 'FLAGGED'), toDecimal64(p.gross_at_payment, 0) * (1 - a.ivt), 0)
+                  - p.paid_qviews) / 1000 * ifNull(p.first_rate, 0)))                  AS audit_adjustment_vnd
 FROM paid AS p
-INNER JOIN fact_creator_category_daily AS d FINAL
-    ON d.creator_id = p.creator_id AND d.category_code = p.category_code AND d.date = p.traffic_date
 INNER JOIN audit AS a ON a.creator_id = p.creator_id AND a.traffic_date = p.traffic_date
 GROUP BY p.creator_id
 HAVING audit_adjustment_vnd != 0;
@@ -477,6 +482,15 @@ FROM
     SELECT 'DQ_UNMATCHED_ID', 'Source creator ids with no canonical creator', 'map_creator_identity',
            toFloat64(countIf(NOT is_matched)), 0, 'FAIL'
     FROM map_creator_identity FINAL
+    UNION ALL
+    SELECT 'DQ_NO_CREATOR', 'Events waiting for their video (not yet in core)', 'stg_rejected',
+           toFloat64(count()), 0, 'WARN'
+    FROM stg_rejected
+    WHERE rule_id = 'NO_CREATOR' AND _ingested_at >= {month_start:Date}
+    UNION ALL
+    SELECT 'DQ_RUN_DUPLICATE', 'Creators written twice in the same payout run', 'dss_run_creator_payout',
+           toFloat64(count()), 0, 'FAIL'
+    FROM (SELECT run_id, creator_id FROM dss_run_creator_payout GROUP BY run_id, creator_id HAVING count() > 1)
     UNION ALL
     SELECT 'DQ_ONE_APPROVAL', 'Months with more than one approved payout run', 'dss_decision_status_event',
            toFloat64(count()), 0, 'FAIL'
@@ -600,31 +614,45 @@ WHERE e.month_key = {month_key:UInt32}
 ORDER BY e.s_new, e.psi, s.segment_code;
 ```
 
-**Q14. Exposure plan vs actual** (traffic delivered and payout forecast error per segment).
+**Q14. Exposure plan vs actual.** Segments are computed with the approved plan's tenure threshold, and delivered traffic is counted from impressions, so plan and actual use the same segment definition.
 
 ```sql
 WITH
 approved_plan AS (
-    SELECT object_id AS plan_id FROM dss_decision_status_event
-    WHERE object_type = 'EXPOSURE_PLAN' AND month_key = {month_key:UInt32}
-    GROUP BY object_id
-    HAVING argMax(status, changed_at) = 'APPROVED'
-),
-delivered AS (
-    SELECT segment_code, sum(delivered_impressions) / 1000 AS delivered_k
-    FROM fact_exposure_delivered_daily FINAL
-    WHERE toYYYYMM(date) = {month_key:UInt32}
-    GROUP BY segment_code
-),
-actual_pay AS (
-    SELECT segment_code, toFloat64(sum(merit_vnd_exact)) AS actual_merit_vnd
-    FROM dss_run_creator_payout
-    WHERE run_id IN (
+    SELECT plan_id, tenure_threshold_days
+    FROM dss_exposure_plan
+    WHERE plan_id IN (
         SELECT object_id FROM dss_decision_status_event
-        WHERE object_type = 'PAYOUT_RUN' AND month_key = {month_key:UInt32}
+        WHERE object_type = 'EXPOSURE_PLAN' AND month_key = toYYYYMM({month_start:Date})
         GROUP BY object_id
         HAVING argMax(status, changed_at) = 'APPROVED')
-    GROUP BY segment_code
+),
+segment AS (
+    SELECT creator_id,
+           if(dateDiff('day', argMin(joined_date, valid_from), {month_start:Date})
+                < (SELECT any(tenure_threshold_days) FROM approved_plan),
+              'NEW', argMin(tier, valid_from)) AS segment_code
+    FROM dim_creator FINAL
+    WHERE valid_from <= {month_end:Date} AND valid_to > {month_start:Date}
+    GROUP BY creator_id
+),
+delivered AS (
+    SELECT g.segment_code AS segment_code, count() / 1000 AS delivered_k
+    FROM fact_impression_event AS i FINAL
+    INNER JOIN segment AS g ON g.creator_id = i.creator_id
+    WHERE i.event_date BETWEEN {month_start:Date} AND {month_end:Date}
+    GROUP BY g.segment_code
+),
+actual_pay AS (
+    SELECT g.segment_code AS segment_code, toFloat64(sum(p.merit_vnd_exact)) AS actual_merit_vnd
+    FROM dss_run_creator_payout AS p
+    INNER JOIN segment AS g ON g.creator_id = p.creator_id
+    WHERE p.run_id IN (
+        SELECT object_id FROM dss_decision_status_event
+        WHERE object_type = 'PAYOUT_RUN' AND month_key = toYYYYMM({month_start:Date})
+        GROUP BY object_id
+        HAVING argMax(status, changed_at) = 'APPROVED')
+    GROUP BY g.segment_code
 )
 SELECT s.segment_code,
        toFloat64(s.planned_impressions_k)                                   AS planned_k,
@@ -636,7 +664,8 @@ SELECT s.segment_code,
 FROM dss_exposure_plan_segment AS s
 LEFT JOIN delivered  AS d ON d.segment_code = s.segment_code
 LEFT JOIN actual_pay AS a ON a.segment_code = s.segment_code
-WHERE s.plan_id IN (SELECT plan_id FROM approved_plan);
+WHERE s.plan_id IN (SELECT plan_id FROM approved_plan)
+ORDER BY s.segment_code;
 ```
 
 **Q15. New-creator cohort.** For creators who joined in a period: traffic, videos and income in their first 90 days, and whether they reached the graduation bar in any month.
@@ -692,7 +721,7 @@ SELECT model_version, experiment_bucket,
        avg(toUInt8(is_clicked))             AS click_rate,
        quantileExact(0.5)(dwell_ms)         AS median_dwell_ms,
        uniqExact(creator_id)                AS creators_reached
-FROM fact_impression_event
+FROM fact_impression_event FINAL
 WHERE event_date BETWEEN {month_start:Date} AND {month_end:Date}
 GROUP BY model_version, experiment_bucket
 ORDER BY model_version, experiment_bucket;
@@ -741,7 +770,7 @@ SELECT device_type, intDiv(app_version_num, 100) AS app_minor_version,
        count()                       AS plays,
        avg(completion_ratio)         AS avg_completion,
        avg(toUInt8(is_qualified))    AS qualified_share
-FROM fact_play_event
+FROM fact_play_event FINAL
 WHERE event_date BETWEEN {month_start:Date} AND {month_end:Date}
 GROUP BY device_type, app_minor_version
 ORDER BY plays DESC
@@ -767,11 +796,11 @@ ORDER BY total_payout_vnd DESC;
 ```sql
 SELECT 'play_events' AS source,
        quantileExact(0.95)(dateDiff('minute', event_at, _ingested_at) / 60) AS p95_delay_hours
-FROM fact_play_event
+FROM fact_play_event FINAL
 WHERE event_date >= today() - 7
 UNION ALL
 SELECT 'impressions', quantileExact(0.95)(dateDiff('minute', served_at, _ingested_at) / 60)
-FROM fact_impression_event
+FROM fact_impression_event FINAL
 WHERE event_date >= today() - 7
 UNION ALL
 SELECT 'fraud_audits', quantileExact(0.95)(dateDiff('minute', toDateTime(traffic_date), recorded_at) / 60)
@@ -794,10 +823,19 @@ WHERE traffic_date >= today() - 30;
 | S3 `AuditResults` | `CaseId`, `CreatorRef`, `TrafficDate` (YYYYMMDD), `Verdict`, `IvtPct`, `FlaggedViews`, `Reason`, `Revision`, `AuditedAtLocal`, `Auditor` |
 | S3 `AccountActions` | `CreatorRef`, `Action`, `EffectiveFromLocal`, `EffectiveToLocal`, `CaseId` |
 | S3 `AuditCapacity` | `Month`, `CapacityCreatorDays` |
-| S4 `creator` | `id`, `creator_code`, `handle`, `display_name`, `gender`, `birth_date`, `province`, `country`, `joined_at`, `manager_email`, `payout_method`, `updated_at`, `is_deleted` |
+| S4 `creator` | `id`, `creator_code`, `handle`, `display_name` (PII), `gender` (PII), `birth_date` (PII), `province`, `country`, `joined_at`, `manager_email`, `payout_method`, `updated_at`, `is_deleted` |
 | S4 `contract` | `contract_id`, `creator_id`, `tier_name`, `contract_type`, `status`, `start_date`, `end_date`, `primary_category`, `updated_at` |
 | S5 `creator_payout` | `period`, `creator_code`, `gross_amount`, `topup_amount`, `adjustment_amount`, `pit_withheld`, `net_amount`, `payment_date` (VARCHAR dd/MM/yyyy), `payment_status`, `bank_ref`, `dss_run_ref`, `updated_at` |
 | S5 `fund_budget` | `period`, `fund_amount`, `reserve_pct`, `approved_by`, `approved_on` |
 | S6 `category_mapping` | `source_system`, `raw_code`, `std_category`, `valid_from`, `valid_to`, `note` |
 | S6 `holiday_calendar` | `date`, `holiday_name`, `is_day_off`, `season_index` |
 | S6 `province_mapping`, `country_mapping` | `raw_name`, standard code, standard name |
+
+---
+
+## Changelog
+
+| Version | Date | Changes |
+| --- | --- | --- |
+| 1.0 | 2026-10-22 | First version: 6 source databases, cleaning rules, 40 tables, queries Q1 to Q15 and X1 to X6 |
+| 1.1 | 2026-11-01 | **Fixes:** (a) events of a video not yet known stay in `stg_rejected` (`NO_CREATOR`) and are retried, instead of loading with an empty creator and being counted twice later; check `DQ_NO_CREATOR`. (b) `dss_settlement_ledger` stores `gross_qviews` at payment time and Q8 uses it, so later view corrections no longer change the audit adjustment. (c) Removed `segment_code` from `dss_run_creator_payout` (nothing filled it); Q14 computes segments with the approved plan's tenure threshold. (d) Q14 counts delivered traffic from `fact_impression_event` with the DSS segments. (e) Personal data (display name, gender, birth year) moved to `dim_creator_pii` with restricted access. (f) A recomputed month replaces the whole month partition; `fact_finance_payout_month` is partitioned by month. (g) X1, X4, X6 read event tables with `FINAL` (no duplicate counting). (h) Q1 and Q2 set `join_use_nulls = 0` so pending-audit detection does not depend on server settings. (i) Removed `audit_adjustment_vnd` from `mart_creator_month` (it was written as 0 and patched later); the adjustment comes from Q8 when the run is built. (j) Each solver run gets a new `run_id`; check `DQ_RUN_DUPLICATE`. (k) Audit revisions recorded at the same time are ordered by `revision`. 41 tables |
