@@ -553,68 +553,6 @@ ENGINE = MergeTree
 PARTITION BY toYYYYMM(check_date)
 ORDER BY (check_date, check_id, checked_at);
 
-CREATE TABLE dss_input_snapshot
-(
-    snapshot_id         String,                     -- SNAP-202609-01
-    month_key           UInt32,
-    audit_as_of         DateTime64(3, 'UTC'),       -- tau
-    views_frozen_at     DateTime64(3, 'UTC'),
-    dq_passed           Bool,
-    dq_report           String,                     -- JSON
-    created_by          String,
-    created_at          DateTime64(3, 'UTC')
-)
-ENGINE = MergeTree
-ORDER BY (month_key, snapshot_id);
-
-CREATE TABLE dss_payout_policy                      -- immutable versions
-(
-    policy_id           String,
-    version             UInt16,
-    month_key           UInt32,
-    policy_name         String,
-    fund_vnd            Decimal(18,0),              -- B
-    reserve_ratio       Decimal(9,6),               -- rho
-    distributable_vnd   Decimal(18,0),              -- B_d
-    floor_ratio         Decimal(9,6),               -- phi
-    min_videos          UInt16,                     -- n_min
-    edu_multiplier      Decimal(9,6),               -- mu
-    rpm_min_vnd         Decimal(18,4),              -- r_min
-    bonus_max_ratio     Decimal(9,6),               -- beta_max
-    cr_low_ratio        Decimal(9,6),               -- CR_0
-    cr_high_ratio       Decimal(9,6),               -- CR_1
-    topup_tolerance     Decimal(9,6),               -- epsilon
-    merit_share_target  Decimal(9,6),
-    created_by          String,
-    created_at          DateTime64(3, 'UTC'),
-    note                String
-)
-ENGINE = MergeTree
-ORDER BY (policy_id, version);
-
-CREATE TABLE dss_exposure_plan                      -- one row per solved plan
-(
-    plan_id                 String,                 -- EXP-202609-02
-    month_key               UInt32,
-    baseline_month_key      UInt32,
-    s_new                   Decimal(9,6),
-    tenure_threshold_days   UInt16,
-    psi                     Decimal(9,6),
-    lambda_max              Decimal(9,6),
-    total_impressions_k     Decimal(18,3),          -- I
-    s_new_max               Decimal(9,6),
-    distributable_vnd       Decimal(18,0),
-    solver_name             LowCardinality(String),
-    solver_status           LowCardinality(String), -- OPTIMAL, INFEASIBLE
-    objective_watch_hours   Decimal(18,3),
-    solve_time_ms           UInt32,
-    created_by              String,
-    created_at              DateTime64(3, 'UTC'),
-    note                    String
-)
-ENGINE = MergeTree
-ORDER BY (month_key, plan_id);
-
 CREATE TABLE dss_exposure_plan_segment
 (
     plan_id                  String,
@@ -633,39 +571,6 @@ CREATE TABLE dss_exposure_plan_segment
 )
 ENGINE = MergeTree
 ORDER BY (plan_id, segment_code);
-
-CREATE TABLE dss_payout_run
-(
-    run_id                  String,                 -- RUN-202609-003
-    snapshot_id             String,
-    month_key               UInt32,
-    policy_id               String,
-    policy_version          UInt16,
-    scenario                LowCardinality(String), -- B1_KEEP_RPM, B2_UNIFORM, DSS_LP
-    solver_name             LowCardinality(String),
-    solver_status           LowCardinality(String), -- OPTIMAL, INFEASIBLE, NOT_APPLICABLE
-    stage1_topup_vnd        Decimal(24,6),
-    stage2_max_rpm_change   Decimal(9,6),
-    binding_constraints     Array(String),
-    solve_time_ms           UInt32,
-    created_by              String,
-    created_at              DateTime64(3, 'UTC')
-)
-ENGINE = MergeTree
-ORDER BY (month_key, run_id);
-
-CREATE TABLE dss_decision_status_event
-(
-    object_type     LowCardinality(String),         -- PAYOUT_RUN, EXPOSURE_PLAN
-    object_id       String,
-    month_key       UInt32,
-    status          LowCardinality(String),         -- DRAFT, SUBMITTED, APPROVED, REJECTED, SUPERSEDED
-    changed_by      String,
-    changed_at      DateTime64(3, 'UTC'),
-    comment         String
-)
-ENGINE = MergeTree
-ORDER BY (object_type, month_key, object_id, changed_at);
 
 CREATE TABLE dss_run_category_rpm
 (
@@ -747,33 +652,3 @@ CREATE TABLE dss_kpi_result                         -- long format: new KPIs nee
 )
 ENGINE = MergeTree
 ORDER BY (month_key, object_type, object_id, kpi_name, dimension_name, dimension_value);
-
--- Example: audit state as of tau
-SELECT
-    creator_id,
-    traffic_date,
-    argMax(account_status, (recorded_at, revision))        AS account_status,
-    argMax(invalid_traffic_ratio, (recorded_at, revision)) AS invalid_traffic_ratio
-FROM fact_fraud_audit_version
-WHERE traffic_date BETWEEN {month_start:Date} AND {month_end:Date}
-  AND recorded_at <= {tau:DateTime64(3)}
-GROUP BY creator_id, traffic_date;
-
--- Example: segment baseline (Q12)
-WITH creator_segment AS
-(
-    SELECT
-        creator_id,
-        if(dateDiff('day', joined_date, {month_start:Date}) < {tenure_days:UInt16}, 'NEW', tier) AS segment_code
-    FROM dim_creator FINAL
-    WHERE valid_from <= {month_start:Date} AND valid_to > {month_start:Date}
-)
-SELECT
-    s.segment_code,
-    uniqExact(d.creator_id)     AS creators,
-    sum(d.impressions)          AS impressions,
-    sum(d.qualified_watch_ms)   AS qualified_watch_ms
-FROM fact_creator_category_daily AS d FINAL
-INNER JOIN creator_segment AS s ON s.creator_id = d.creator_id
-WHERE d.date BETWEEN {month_start:Date} AND {month_end:Date}
-GROUP BY s.segment_code;

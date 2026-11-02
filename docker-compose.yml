@@ -1,0 +1,50 @@
+name: creator-dss
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    ports: ["18123:8123"]
+    volumes: [clickhouse-data:/var/lib/clickhouse]
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "-q", "SELECT 1"]
+      interval: 2s
+      retries: 30
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: dss
+      POSTGRES_DB: dss
+      # Local demo only: no password. Set POSTGRES_PASSWORD and PG_PASSWORD for any shared environment.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports: ["15432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dss"]
+      interval: 2s
+      retries: 30
+
+  be:
+    build: {context: ., dockerfile: be/Dockerfile}
+    environment:
+      CH_HOST: clickhouse
+      CH_PORT: "8123"
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_USER: dss
+      PG_DATABASE: dss
+    ports: ["18000:8000"]
+    depends_on:
+      clickhouse: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+
+  fe:
+    build: {context: fe}
+    ports: ["18080:80"]
+    depends_on: [be]
+
+volumes:
+  clickhouse-data:
+  postgres-data:

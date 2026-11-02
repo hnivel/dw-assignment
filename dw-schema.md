@@ -1,8 +1,8 @@
 # Data Warehouse Schema: Creator Resource Allocation DSS
 
-**Version:** 1.1 (changelog at the end)
+**Version:** 1.2 (changelog at the end)
 
-Full DDL (41 tables, runnable): [dw-schema-ddl.sql](dw-schema-ddl.sql). This page explains the design in short.
+Full DDL, runnable: [dw-schema-ddl.sql](dw-schema-ddl.sql) (warehouse, 36 tables) and [dss-app-schema.sql](dss-app-schema.sql) (application database, 6 tables). This page explains the design in short.
 
 ---
 
@@ -12,6 +12,7 @@ Full DDL (41 tables, runnable): [dw-schema-ddl.sql](dw-schema-ddl.sql). This pag
 - **5 layers:** `raw` (copy of source tables) → `stg` (cleaned) → `dim`/`fact` (core) → `mart` (monthly inputs for the DSS) → `dss` (plans, runs, results).
 - **One ID per thing:** creator = `CR000123`, video = `v000123456`, everywhere.
 - **No updates in place:** a changed row is inserted again with a higher `_version`, and readers take the latest one.
+- **Two databases:** a column store for the warehouse (large scans, append-only) and a relational database for the application's own records (policies, plans, runs, approvals), which need transactions and unique constraints (§6).
 
 ---
 
@@ -92,9 +93,8 @@ Column lists of each source: Appendix A.
 | `mart_creator_month` | creator × month | Tier at month start, suspended, videos, last payout |
 | `mart_segment_month` | segment × month | Exposure input: impressions, watch time, payout per 1,000 impressions |
 | `mart_dq_result` | check × run | Data-quality results |
-| `dss_payout_policy`, `dss_exposure_plan` | parameter set | What the decision maker chose |
-| `dss_payout_run`, `dss_run_*`, `dss_exposure_plan_segment` | run, run × creator, plan × segment | Solver results. Every solver run gets a **new** `run_id`; results are never re-written under an old one |
-| `dss_decision_status_event` | status change | Draft → approved history |
+| `dss_run_category_rpm`, `dss_run_creator_category`, `dss_run_creator_payout` | run × category, run × creator × category, run × creator | Payout solver results. Every solver run gets a **new** `run_id`; results are never re-written under an old one |
+| `dss_exposure_plan_segment` | plan × segment | Exposure solver results |
 | `dss_settlement_ledger` | creator × category × day paid | What was paid (views, rate, and G at payment time), for later corrections |
 | `dss_kpi_result` | KPI value | All KPIs, one row each |
 
@@ -102,13 +102,13 @@ Column lists of each source: Appendix A.
 
 ## 5. Queries
 
-These queries show that the schema answers every question of the spec (Q1 to Q15) and supports new analyses without schema changes (X1 to X6). Parameters are written `{name:Type}`. A payout run or exposure plan is "approved" when its latest row in `dss_decision_status_event` has status `APPROVED`.
+These queries show that the schema answers every question of the spec (Q1 to Q15) and supports new analyses without schema changes (X1 to X6). Parameters are written `{name:Type}`. Approval status lives in the application database (§6); the application passes the ids of approved runs and plans as parameters.
 
 | ID | Question | Main tables |
 | --- | --- | --- |
 | Q1 | Monthly payout input per creator × category | `fact_creator_category_daily`, `fact_fraud_audit_version`, `dss_settlement_ledger` → `mart_creator_category_month` |
 | Q2 | Monthly payout input per creator | `dim_creator`, `fact_fraud_audit_version`, `fact_finance_payout_month` → `mart_creator_month` (the audit adjustment comes from Q8 when the run is built) |
-| Q3 | Solver input for one policy | marts, `dss_payout_policy`, `dss_run_category_rpm` |
+| Q3 | Solver input for one policy | marts, `dss_run_category_rpm` (+ policy values from the app database) |
 | Q4 | KPIs of a payout run | `dss_run_*` → `dss_kpi_result` |
 | Q5 | Compare runs | `dss_kpi_result`, `dss_run_category_rpm` |
 | Q6 | Income change by tier and category | `dss_run_creator_payout` |
@@ -116,10 +116,10 @@ These queries show that the schema answers every question of the spec (Q1 to Q15
 | Q8 | Audit adjustment | `dss_settlement_ledger`, `fact_fraud_audit_version` |
 | Q9 | Data-quality gate | many → `mart_dq_result` |
 | Q10 | Tier-1 churn per quarter | `dim_creator`, `dim_video` |
-| Q11 | Approve and export the payout file | `dss_decision_status_event`, `dss_run_creator_payout`, `dim_creator` |
+| Q11 | Export the payout file of an approved run | `dss_run_creator_payout`, `dim_creator` |
 | Q12 | Segment baseline | `dim_creator`, `fact_creator_category_daily`, `dss_run_creator_payout` → `mart_segment_month` |
-| Q13 | Exposure LP input and trade-off table | `mart_segment_month`, `dss_exposure_plan*` |
-| Q14 | Exposure plan vs actual | `dss_exposure_plan*`, `dim_creator`, `fact_impression_event`, `dss_run_creator_payout` |
+| Q13 | Exposure LP input and trade-off table | `mart_segment_month`, `dss_exposure_plan_segment` |
+| Q14 | Exposure plan vs actual | `dss_exposure_plan_segment`, `dim_creator`, `fact_creator_category_daily`, `dss_run_creator_payout` |
 | Q15 | New-creator cohort | `dim_creator`, `dim_video`, `fact_creator_category_daily`, `dss_run_creator_payout` |
 | X1 to X6 | Extra analyses | see §5.3 |
 
@@ -269,11 +269,7 @@ prev_payout AS (
 prev_run AS (
     SELECT creator_id, carry_out_vnd
     FROM dss_run_creator_payout
-    WHERE run_id IN (
-        SELECT object_id FROM dss_decision_status_event
-        WHERE object_type = 'PAYOUT_RUN' AND month_key = {prev_month_key:UInt32}
-        GROUP BY object_id
-        HAVING argMax(status, changed_at) = 'APPROVED')
+    WHERE run_id = {prev_run_id:String}
 )
 SELECT {snapshot_id:String}, toYYYYMM({month_start:Date}), v.creator_id,
        v.creator_valid_from, v.tier_at_start, v.contract_status_at_start, v.joined_date,
@@ -294,34 +290,26 @@ LEFT JOIN prev_run    AS pr  ON pr.creator_id = v.creator_id
 SETTINGS join_use_nulls = 0;
 ```
 
-**Q3. Solver input for one policy.** Engagement bonus, weighted views, eligibility, protection and floor per creator × category; then last month's approved RPM.
+**Q3. Solver input for one policy.** Engagement bonus, weighted views, eligibility, protection and floor per creator × category; then last month's approved RPM. Policy values come from the application database and are passed as parameters.
 
 ```sql
 SELECT c.creator_id, c.category_code, c.net_qviews_k,
-       toFloat64(p.bonus_max_ratio) * least(greatest(
-           (toFloat64(c.completion_ratio) - toFloat64(p.cr_low_ratio))
-           / (toFloat64(p.cr_high_ratio) - toFloat64(p.cr_low_ratio)), 0), 1)            AS engagement_bonus_ratio,
+       {bonus_max:Float64} * least(greatest(
+           (toFloat64(c.completion_ratio) - {cr_low:Float64}) / ({cr_high:Float64} - {cr_low:Float64}), 0), 1)
+                                                                                          AS engagement_bonus_ratio,
        toFloat64(c.net_qviews_k) * (1 + engagement_bonus_ratio)                           AS weighted_qviews_k,
        m.contract_status_at_start = 'ACTIVE' AND NOT m.is_suspended                       AS is_eligible,
-       is_eligible AND m.tier_at_start = 'T1' AND m.videos_published >= p.min_videos
+       is_eligible AND m.tier_at_start = 'T1' AND m.videos_published >= {min_videos:UInt16}
                    AND ifNull(m.payout_prev_vnd, 0) > 0                                   AS is_protected,
-       if(is_protected, ceil(p.floor_ratio * ifNull(m.payout_prev_vnd, 0)), NULL)         AS floor_vnd
+       if(is_protected, ceil({floor_ratio:Float64} * toFloat64(ifNull(m.payout_prev_vnd, 0))), NULL) AS floor_vnd
 FROM mart_creator_category_month AS c FINAL
 INNER JOIN mart_creator_month AS m FINAL
     ON m.snapshot_id = c.snapshot_id AND m.creator_id = c.creator_id
-CROSS JOIN (
-    SELECT * FROM dss_payout_policy
-    WHERE policy_id = {policy_id:String} AND version = {policy_version:UInt16}
-) AS p
 WHERE c.snapshot_id = {snapshot_id:String};
 
 SELECT category_code, rpm_vnd AS rpm_prev_vnd
 FROM dss_run_category_rpm
-WHERE run_id IN (
-    SELECT object_id FROM dss_decision_status_event
-    WHERE object_type = 'PAYOUT_RUN' AND month_key = {prev_month_key:UInt32}
-    GROUP BY object_id
-    HAVING argMax(status, changed_at) = 'APPROVED');
+WHERE run_id = {prev_run_id:String};
 ```
 
 **Q4. KPIs of a payout run.** Written in long format: one row per KPI, so a new KPI is a new array element, not a schema change.
@@ -333,7 +321,7 @@ FROM
 (
     SELECT s.run_id AS run_id, s.month_key AS month_key, s.total_payout, s.total_topup,
            s.floor_violations, s.protected_creators, s.creators_paid,
-           toFloat64(pol.distributable_vnd) AS distributable, c.edu_general_ratio, c.max_rpm_change
+           {distributable_vnd:Float64} AS distributable, c.edu_general_ratio, c.max_rpm_change
     FROM
     (
         SELECT run_id, any(month_key) AS month_key,
@@ -346,8 +334,6 @@ FROM
         WHERE run_id = {run_id:String}
         GROUP BY run_id
     ) AS s
-    INNER JOIN dss_payout_run AS r ON r.run_id = s.run_id
-    INNER JOIN dss_payout_policy AS pol ON pol.policy_id = r.policy_id AND pol.version = r.policy_version
     INNER JOIN
     (
         SELECT run_id,
@@ -370,36 +356,33 @@ ARRAY JOIN [
 ] AS kv;
 ```
 
-**Q5. Compare runs of a month** (KPI table, then RPM table).
+**Q5. Compare runs of a month** (KPI table, then RPM table). The application passes the run ids of the month and adds each run's scenario name.
 
 ```sql
-SELECT k.kpi_name, r.scenario, r.run_id, k.value
-FROM dss_kpi_result AS k
-INNER JOIN dss_payout_run AS r ON r.run_id = k.object_id
-WHERE k.month_key = {month_key:UInt32} AND k.object_type = 'PAYOUT_RUN' AND k.dimension_name = 'ALL'
-ORDER BY k.kpi_name, r.scenario;
+SELECT kpi_name, object_id AS run_id, value
+FROM dss_kpi_result
+WHERE object_type = 'PAYOUT_RUN' AND object_id IN {run_ids:Array(String)} AND dimension_name = 'ALL'
+ORDER BY kpi_name, run_id;
 
-SELECT c.category_code, r.scenario, c.rpm_prev_vnd, c.rpm_vnd,
-       round(toFloat64(c.rpm_vnd) / toFloat64(c.rpm_prev_vnd) - 1, 4) AS rpm_change
-FROM dss_run_category_rpm AS c
-INNER JOIN dss_payout_run AS r ON r.run_id = c.run_id
-WHERE r.month_key = {month_key:UInt32}
-ORDER BY c.category_code, r.scenario;
+SELECT category_code, run_id, rpm_prev_vnd, rpm_vnd,
+       round(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1, 4) AS rpm_change
+FROM dss_run_category_rpm
+WHERE run_id IN {run_ids:Array(String)}
+ORDER BY category_code, run_id;
 ```
 
 **Q6. Income change by tier and by dominant category.**
 
 ```sql
-SELECT r.scenario, p.tier_at_start, p.dominant_category_code,
+SELECT p.run_id, p.tier_at_start, p.dominant_category_code,
        count()                                                             AS creators,
        quantileExact(0.5)(toFloat64(p.change_ratio))                       AS median_change,
        quantileExact(0.1)(toFloat64(p.change_ratio))                       AS p10_change,
        countIf(p.is_protected AND p.payout_gross_vnd < ifNull(p.floor_vnd, 0)) AS below_floor
 FROM dss_run_creator_payout AS p
-INNER JOIN dss_payout_run AS r ON r.run_id = p.run_id
-WHERE p.month_key = {month_key:UInt32} AND p.is_eligible AND p.change_ratio IS NOT NULL
-GROUP BY GROUPING SETS ((r.scenario, p.tier_at_start), (r.scenario, p.dominant_category_code))
-ORDER BY r.scenario, p.tier_at_start, p.dominant_category_code;
+WHERE p.run_id IN {run_ids:Array(String)} AND p.is_eligible AND p.change_ratio IS NOT NULL
+GROUP BY GROUPING SETS ((p.run_id, p.tier_at_start), (p.run_id, p.dominant_category_code))
+ORDER BY p.run_id, p.tier_at_start, p.dominant_category_code;
 ```
 
 **Q7. Explain one creator's payout.**
@@ -412,11 +395,10 @@ SELECT c.category_code,
        p.topup_vnd_exact, p.topup_reason, p.audit_adjustment_vnd,
        p.payout_gross_vnd, p.payout_net_vnd, p.payout_prev_vnd
 FROM dss_run_creator_category AS c
-INNER JOIN dss_payout_run AS r ON r.run_id = c.run_id
 INNER JOIN dss_run_category_rpm AS rpm ON rpm.run_id = c.run_id AND rpm.category_code = c.category_code
 INNER JOIN dss_run_creator_payout AS p ON p.run_id = c.run_id AND p.creator_id = c.creator_id
 LEFT JOIN mart_creator_category_month AS m FINAL
-    ON m.snapshot_id = r.snapshot_id AND m.creator_id = c.creator_id AND m.category_code = c.category_code
+    ON m.snapshot_id = {snapshot_id:String} AND m.creator_id = c.creator_id AND m.category_code = c.category_code
 WHERE c.run_id = {run_id:String} AND c.creator_id = {creator_id:String};
 ```
 
@@ -491,19 +473,7 @@ FROM
     SELECT 'DQ_RUN_DUPLICATE', 'Creators written twice in the same payout run', 'dss_run_creator_payout',
            toFloat64(count()), 0, 'FAIL'
     FROM (SELECT run_id, creator_id FROM dss_run_creator_payout GROUP BY run_id, creator_id HAVING count() > 1)
-    UNION ALL
-    SELECT 'DQ_ONE_APPROVAL', 'Months with more than one approved payout run', 'dss_decision_status_event',
-           toFloat64(count()), 0, 'FAIL'
-    FROM (
-        SELECT month_key
-        FROM (
-            SELECT month_key, object_id, argMax(status, changed_at) AS last_status
-            FROM dss_decision_status_event
-            WHERE object_type = 'PAYOUT_RUN'
-            GROUP BY month_key, object_id)
-        WHERE last_status = 'APPROVED'
-        GROUP BY month_key
-        HAVING count() > 1)
+
 );
 ```
 
@@ -533,12 +503,9 @@ LEFT JOIN status_at_end     AS e ON e.creator_id = s.creator_id
 LEFT JOIN videos_last_month AS v ON v.creator_id = s.creator_id;
 ```
 
-**Q11. Approve a run and export the payout file.** The application also writes the run's PAID, HELD, RELEASED and ADJUSTED rows to `dss_settlement_ledger`.
+**Q11. Export the payout file of an approved run.** The approval itself is recorded in the application database; on approval the application also writes the run's PAID, HELD, RELEASED and ADJUSTED rows to `dss_settlement_ledger`.
 
 ```sql
-INSERT INTO dss_decision_status_event
-SELECT 'PAYOUT_RUN', {run_id:String}, {month_key:UInt32}, 'APPROVED', {approver:String}, now64(3), '';
-
 SELECT p.creator_id, c.handle, c.payout_method, c.payout_provider,
        p.payout_gross_vnd, round(p.topup_vnd_exact) AS topup_vnd, p.audit_adjustment_vnd, p.payout_net_vnd
 FROM dss_run_creator_payout AS p
@@ -549,7 +516,7 @@ ORDER BY p.creator_id;
 
 ### 5.2 Exposure (Plan and Review steps)
 
-**Q12. Segment baseline.** Segment = NEW if tenure at month start is below the threshold, otherwise the tier at month start. Merit comes from the month's approved payout run.
+**Q12. Segment baseline.** Segment = NEW if tenure at month start is below the threshold, otherwise the tier at month start. Merit comes from the month's approved payout run (`run_id`).
 
 ```sql
 INSERT INTO mart_segment_month
@@ -572,11 +539,7 @@ traffic AS (
 merit AS (
     SELECT creator_id, sum(merit_vnd_exact) AS merit_vnd
     FROM dss_run_creator_payout
-    WHERE run_id IN (
-        SELECT object_id FROM dss_decision_status_event
-        WHERE object_type = 'PAYOUT_RUN' AND month_key = toYYYYMM({month_start:Date})
-        GROUP BY object_id
-        HAVING argMax(status, changed_at) = 'APPROVED')
+    WHERE run_id = {run_id:String}
     GROUP BY creator_id
 )
 SELECT toYYYYMM({month_start:Date}), {tenure_days:UInt16}, s.segment_code,
@@ -588,7 +551,7 @@ LEFT JOIN merit   AS m ON m.creator_id = s.creator_id
 GROUP BY s.segment_code;
 ```
 
-**Q13. Exposure LP input, then the trade-off table of solved plans.** The first query returns $x^0_g$, $w_g$, $p_g$ and the maximum feasible NEW share for a given $\psi$.
+**Q13. Exposure LP input, then the trade-off table of solved plans.** The first query returns $x^0_g$, $w_g$, $p_g$ and the maximum feasible NEW share for a given $\psi$. The second returns the segment rows of the plans of a month; plan parameters ($s_{new}$, $\psi$) come from the application database.
 
 ```sql
 SELECT s.segment_code,
@@ -605,53 +568,37 @@ CROSS JOIN (
 ) AS t
 WHERE s.month_key = {baseline_month_key:UInt32} AND s.tenure_threshold_days = {tenure_days:UInt16};
 
-SELECT e.plan_id, e.s_new, e.psi, e.solver_status, e.objective_watch_hours,
-       s.segment_code, s.planned_impressions_k, s.multiplier, s.income_change_ratio,
-       s.forecast_topup_vnd, s.is_at_lower_band
-FROM dss_exposure_plan AS e
-LEFT JOIN dss_exposure_plan_segment AS s ON s.plan_id = e.plan_id
-WHERE e.month_key = {month_key:UInt32}
-ORDER BY e.s_new, e.psi, s.segment_code;
+SELECT plan_id, segment_code, planned_impressions_k, multiplier, income_change_ratio,
+       forecast_watch_hours, forecast_merit_vnd, forecast_topup_vnd, is_at_lower_band, is_at_upper_band
+FROM dss_exposure_plan_segment
+WHERE plan_id IN {plan_ids:Array(String)}
+ORDER BY plan_id, segment_code;
 ```
 
-**Q14. Exposure plan vs actual.** Segments are computed with the approved plan's tenure threshold, and delivered traffic is counted from impressions, so plan and actual use the same segment definition.
+**Q14. Exposure plan vs actual.** Segments are computed with the approved plan's tenure threshold; delivered traffic is the impressions of the month per segment, so plan and actual use the same segment definition. The application passes the approved plan and payout run of the month.
 
 ```sql
 WITH
-approved_plan AS (
-    SELECT plan_id, tenure_threshold_days
-    FROM dss_exposure_plan
-    WHERE plan_id IN (
-        SELECT object_id FROM dss_decision_status_event
-        WHERE object_type = 'EXPOSURE_PLAN' AND month_key = toYYYYMM({month_start:Date})
-        GROUP BY object_id
-        HAVING argMax(status, changed_at) = 'APPROVED')
-),
 segment AS (
     SELECT creator_id,
-           if(dateDiff('day', argMin(joined_date, valid_from), {month_start:Date})
-                < (SELECT any(tenure_threshold_days) FROM approved_plan),
+           if(dateDiff('day', argMin(joined_date, valid_from), {month_start:Date}) < {tenure_days:UInt16},
               'NEW', argMin(tier, valid_from)) AS segment_code
     FROM dim_creator FINAL
     WHERE valid_from <= {month_end:Date} AND valid_to > {month_start:Date}
     GROUP BY creator_id
 ),
 delivered AS (
-    SELECT g.segment_code AS segment_code, count() / 1000 AS delivered_k
-    FROM fact_impression_event AS i FINAL
-    INNER JOIN segment AS g ON g.creator_id = i.creator_id
-    WHERE i.event_date BETWEEN {month_start:Date} AND {month_end:Date}
+    SELECT g.segment_code AS segment_code, sum(d.impressions) / 1000 AS delivered_k
+    FROM fact_creator_category_daily AS d FINAL
+    INNER JOIN segment AS g ON g.creator_id = d.creator_id
+    WHERE d.date BETWEEN {month_start:Date} AND {month_end:Date}
     GROUP BY g.segment_code
 ),
 actual_pay AS (
     SELECT g.segment_code AS segment_code, toFloat64(sum(p.merit_vnd_exact)) AS actual_merit_vnd
     FROM dss_run_creator_payout AS p
     INNER JOIN segment AS g ON g.creator_id = p.creator_id
-    WHERE p.run_id IN (
-        SELECT object_id FROM dss_decision_status_event
-        WHERE object_type = 'PAYOUT_RUN' AND month_key = toYYYYMM({month_start:Date})
-        GROUP BY object_id
-        HAVING argMax(status, changed_at) = 'APPROVED')
+    WHERE p.run_id = {run_id:String}
     GROUP BY g.segment_code
 )
 SELECT s.segment_code,
@@ -664,11 +611,11 @@ SELECT s.segment_code,
 FROM dss_exposure_plan_segment AS s
 LEFT JOIN delivered  AS d ON d.segment_code = s.segment_code
 LEFT JOIN actual_pay AS a ON a.segment_code = s.segment_code
-WHERE s.plan_id IN (SELECT plan_id FROM approved_plan)
+WHERE s.plan_id = {plan_id:String}
 ORDER BY s.segment_code;
 ```
 
-**Q15. New-creator cohort.** For creators who joined in a period: traffic, videos and income in their first 90 days, and whether they reached the graduation bar in any month.
+**Q15. New-creator cohort.** For creators who joined in a period: traffic, videos and income in their first 90 days, and whether they reached the graduation bar in any month. `run_ids` are the approved payout runs.
 
 ```sql
 WITH
@@ -691,11 +638,7 @@ videos AS (
 income AS (
     SELECT creator_id, month_key, payout_gross_vnd
     FROM dss_run_creator_payout
-    WHERE run_id IN (
-        SELECT object_id FROM dss_decision_status_event
-        WHERE object_type = 'PAYOUT_RUN'
-        GROUP BY object_id
-        HAVING argMax(status, changed_at) = 'APPROVED')
+    WHERE run_id IN {run_ids:Array(String)}
 )
 SELECT c.creator_id, c.cohort_joined_date,
        sum(t.impressions)                                                          AS impressions_90d,
@@ -810,6 +753,23 @@ WHERE traffic_date >= today() - 30;
 
 ---
 
+## 6. Application database
+
+Records that people create, change and approve live in a relational database, not in the warehouse: they are few rows, change status often, and need a transaction plus a unique constraint ("one approved payout run per month") that the column store cannot enforce. Results with one row per creator stay in the warehouse, where the queries of §5 join them with the facts.
+
+| Table | One row per | Used for |
+| --- | --- | --- |
+| `app_user` | demo user | Name and role (`ANALYST`, `HEAD_OF_ECOSYSTEM`, `FINANCE_CONTROLLER`) |
+| `input_snapshot` | snapshot | Month, audit cut-off time τ, data-quality result |
+| `payout_policy` | policy version | Payout parameters ($B$, $\rho$, $\varphi$, $n_{\min}$, $\mu$, $r_{\min}$, $\beta_{\max}$, $CR_0$, $CR_1$, $\varepsilon$); immutable |
+| `payout_run` | payout run | Snapshot, policy, scenario (B1, B2, DSS), solver result, **status** and who decided |
+| `exposure_plan` | exposure plan | Parameters ($s_{new}$, $\tau_{new}$, $\psi$, $\lambda^{\max}$), solver result, **status** and who decided |
+| `decision_log` | status change | Who moved which run or plan from which status to which, and when |
+
+Rules enforced by the database: one `APPROVED` payout run and one `APPROVED` exposure plan per month (partial unique index), and the person who decides is not the person who created (check constraint).
+
+---
+
 ## Appendix A. Source columns
 
 | Source table | Columns |
@@ -839,3 +799,4 @@ WHERE traffic_date >= today() - 30;
 | --- | --- | --- |
 | 1.0 | 2026-10-22 | First version: 6 source databases, cleaning rules, 40 tables, queries Q1 to Q15 and X1 to X6 |
 | 1.1 | 2026-11-01 | **Fixes:** (a) events of a video not yet known stay in `stg_rejected` (`NO_CREATOR`) and are retried, instead of loading with an empty creator and being counted twice later; check `DQ_NO_CREATOR`. (b) `dss_settlement_ledger` stores `gross_qviews` at payment time and Q8 uses it, so later view corrections no longer change the audit adjustment. (c) Removed `segment_code` from `dss_run_creator_payout` (nothing filled it); Q14 computes segments with the approved plan's tenure threshold. (d) Q14 counts delivered traffic from `fact_impression_event` with the DSS segments. (e) Personal data (display name, gender, birth year) moved to `dim_creator_pii` with restricted access. (f) A recomputed month replaces the whole month partition; `fact_finance_payout_month` is partitioned by month. (g) X1, X4, X6 read event tables with `FINAL` (no duplicate counting). (h) Q1 and Q2 set `join_use_nulls = 0` so pending-audit detection does not depend on server settings. (i) Removed `audit_adjustment_vnd` from `mart_creator_month` (it was written as 0 and patched later); the adjustment comes from Q8 when the run is built. (j) Each solver run gets a new `run_id`; check `DQ_RUN_DUPLICATE`. (k) Audit revisions recorded at the same time are ordered by `revision`. 41 tables |
+| 1.2 | 2026-11-02 | **Two databases.** Application records moved out of the warehouse into a relational database (§6): `dss_input_snapshot`, `dss_payout_policy`, `dss_exposure_plan`, `dss_payout_run` and `dss_decision_status_event` are replaced by `input_snapshot`, `payout_policy`, `exposure_plan`, `payout_run` (with a `status` column) and `decision_log` in `dss-app-schema.sql`. "One approved run per month" is now a unique index instead of a data-quality check (`DQ_ONE_APPROVAL` removed). Queries take the ids of approved runs and plans, and policy values, as parameters (Q2, Q3, Q4, Q5, Q6, Q7, Q12, Q13, Q14, Q15); Q11 only exports. Q14 counts delivered traffic from `fact_creator_category_daily` (same numbers, no event scan). Example queries removed from `dw-schema-ddl.sql` (they are in §5). Warehouse: 36 tables; application database: 6 tables |

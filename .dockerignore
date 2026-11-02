@@ -1,0 +1,4 @@
+be/.venv
+fe/node_modules
+fe/dist
+.git
