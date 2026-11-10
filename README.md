@@ -78,7 +78,7 @@ Select the user in the top right corner ("Signed in as"); the workflow checks th
 
 | # | User | Page | Action | What it shows |
 | --- | --- | --- | --- | --- |
-| 1 | Lan (Analyst) | 01 Plan | Adjust ψ or the minimum share for new creators and **Save as new version** (optional); **Calculate plan** | Traffic this month (T about 1,664 M impressions), the limit for new creators (31.1% at ψ = 80%), the plan per creator group, the watch-time curves, the two "Ask it backwards" questions |
+| 1 | Lan (Analyst) | 01 Plan | Adjust ψ or the minimum share for new creators and **Save as new version** (optional); **Calculate plan** | Traffic this month (T about 1,664 M impressions), the limit for new creators (31.1% at ψ = 80%), the plan per creator group, the watch-time curves, the two goal-seeking questions |
 | 2 | Lan | 01 Plan | **Submit for approval** | |
 | 3 | Minh (Approver) | 01 Plan | **Approve** | Chip *Plan approved* |
 | 4 | Lan | 02 Recommender | **Run the month** | Impressions served against organic traffic per group; views respond less than proportionally |

@@ -18,7 +18,7 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 
 *Figure 1. The four steps of the month and who acts in each.*
 
-- **Left rail.** The four steps of the monthly cycle, in order: `01 Plan` (before the month), `02 Recommender` (during the month), `03 Pay` (after month close) with its two pages *Month data* and *Payouts*, and `04 Review` (plan against actual). Below them, *Models* (calculations and history). Each page has its own address (`#plan`, `#recommender`, `#pay-data`, `#pay-payouts`, `#review`, `#models`).
+- **Left rail.** The four steps of the monthly cycle, in order: `01 Plan` (before the month), `02 Recommender` (during the month), `03 Pay` (after month close) with its two pages *Month data* and *Payouts*, and `04 Review` (plan against actual). Below them, *Models*. Each page has its own address (`#plan`, `#recommender`, `#pay-data`, `#pay-payouts`, `#review`, `#models`).
 - **Month selector** (top left). The month the pages show. On opening, the first month that is not yet paid is selected; after the bootstrap this is June 2026.
 - **Progress chips** next to the month: *Plan approved*, *Month run*, *Data loaded*, *Payout approved*, *Paid*. A filled chip means the step is done for the selected month.
 - **Pills.** *Calculated* means the model found a solution (or, for a baseline, simply applied its rule); *Not possible* means the linear program is infeasible. Workflow statuses are *Draft*, *Submitted*, *Approved*, *Rejected* and *Paid*.
@@ -68,12 +68,12 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 - *Watch time against the new-creator share.* Each point is a complete plan at the policy's ψ for a minimum new-creator share from 0% to 50% (in steps of 2%); the vertical axis is total watch time in million hours. The red dashed line marks the limit s_new_max, the grey dotted line the policy's s_new. The flat part of the curve is where the minimum does not bind; beyond the limit no plan exists.
 - *Effect of the established tiers' minimum share.* The same curve with ψ = 80% and ψ = 90%. A higher ψ protects established creators but ends the curve earlier.
 
-**Ask it backwards.** Two goal-seeking questions:
+**Goal seeking.** Two questions that start from a target outcome and return the policy setting that achieves it:
 
-- *How low can the established tiers' minimum go?* Choose a tier and a minimum change (for example Tier 2, −10%) and press *Find*. The answer is the smallest ψ, at the policy's s_new, whose plan keeps that tier's traffic change at or above the target. On the worked example of slide 10 (s_new = 15%, Tier 2 at least −10%) the answer is 90%.
-- *How large can the new-creator share be?* Set the largest acceptable forecast top-up (pre-filled with the current plan's forecast top-up, in million VND) and, optionally, the largest acceptable loss of watch time against last month. The answer is the largest s_new, at the policy's ψ, that meets both targets. On the worked example with no top-up allowed the answer is 22%.
+- *Minimum retention for established tiers.* Choose Tier 2 or Tier 3 (default Tier 3) and the smallest acceptable traffic change (default −10%), then press *Calculate*. The answer is the lowest retention floor ψ, at the policy's s_new, whose plan keeps that tier's traffic change at or above the target. On June 2026 data, Tier 3 at −10% requires ψ = 90%; on the worked example of slide 10 (s_new = 15%, Tier 2 at least −10%) the answer is also 90%. Tier 1 is not offered because the model never reduces it. When the target holds even without any floor, the page states "Target is met without any retention floor."
+- *Maximum new-creator share.* Set the forecast top-up limit (default 50 M VND; replaced by the current plan's forecast top-up once a plan is calculated) and, optionally, the watch-time loss limit against last month (default 5%; leave empty for no limit), then press *Calculate*. The answer is the highest s_new, at the policy's ψ, that meets both limits. On the worked example with no top-up allowed the answer is 22%.
 
-Each answer also states the watch time, the forecast top-up and the change of every group. When no value meets the target, the page says so.
+Each answer also states the watch time, the forecast top-up and the traffic change of every group. The two questions run independently. When no setting meets the target, the page states "No feasible setting meets this target. Relax the target and recalculate."
 
 ## 4. Recommender (step 02, during the month)
 
