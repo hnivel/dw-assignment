@@ -1,78 +1,106 @@
-"""End-to-end flow through the API on the open month left by the bootstrap.
+"""The monthly cycle through the API on the open month of a small bootstrap (300 creators, January and February
+replayed, March open): plan, simulate, ETL, snapshot, runs, approval rules, Finance pay, rerun, goal-seek.
 
-Needs running databases with bootstrapped data (python -m app.bootstrap); skipped unless DSS_INTEGRATION=1.
+Needs running ClickHouse, PostgreSQL and MySQL; skipped unless DSS_INTEGRATION=1. Resets the demo databases.
 """
 import os
+import subprocess
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
 
-pytestmark = pytest.mark.skipif(os.environ.get("DSS_INTEGRATION") != "1", reason="needs bootstrapped databases")
+pytestmark = pytest.mark.skipif(os.environ.get("DSS_INTEGRATION") != "1", reason="needs running databases")
 
-ANALYST, HEAD, FINANCE = ({"X-User": u} for u in ("analyst", "head", "finance"))
+ANALYST, APPROVER, FINANCE = ({"X-User": u} for u in ("analyst", "approver", "finance"))
+MONTH = 202603
 
 
 @pytest.fixture(scope="module")
 def api():
+    subprocess.run([sys.executable, "-m", "app.bootstrap", "--creators", "300", "--months", "3", "--history", "2"],
+                   check=True)
     from app.main import app
     return TestClient(app)
 
 
 @pytest.fixture(scope="module")
-def open_month(api):
-    last = api.get("/api/months").json()[-1]
-    assert not last["payout_approved"], "re-run python -m app.bootstrap first: the last month must be open"
-    return last["month_key"]
+def policy(api):
+    return api.get(f"/api/policies?month={MONTH}").json()[-1]
 
 
-def test_payout_flow(api, open_month):
-    snapshot = api.post("/api/snapshots", json={"month_key": open_month}, headers=ANALYST).json()
+def decide(api, kind: str, object_id: str, action: str, user: dict) -> int:
+    return api.post(f"/api/decisions/{kind}/{object_id}/{action}", json={}, headers=user).status_code
+
+
+def test_months_after_bootstrap(api):
+    flags = {m["month_key"]: m for m in api.get("/api/months").json()}
+    assert flags[202602]["paid"] and flags[202602]["loaded"]
+    assert not flags[MONTH]["simulated"] and not flags[MONTH]["payout_approved"]
+
+
+def test_monthly_cycle(api, policy):
+    ref = {"month_key": MONTH, "policy_id": policy["policy_id"], "policy_version": policy["version"]}
+    plan = api.post("/api/exposure/plans", headers=ANALYST, json=ref).json()
+    assert plan["solver_status"] == "OPTIMAL"
+    assert decide(api, "plans", plan["plan_id"], "submit", ANALYST) == 200
+    assert decide(api, "plans", plan["plan_id"], "approve", FINANCE) == 403
+    assert decide(api, "plans", plan["plan_id"], "approve", APPROVER) == 200
+
+    assert api.post(f"/api/world/{MONTH}/simulate", headers=ANALYST).status_code == 200
+    assert api.post(f"/api/world/{MONTH}/simulate", headers=ANALYST).status_code == 409
+    assert api.post(f"/api/etl/{MONTH}", headers=ANALYST).status_code == 200
+    assert api.get(f"/api/etl/{MONTH}/layers").json()["batches"]
+
+    snapshot = api.post("/api/snapshots", json={"month_key": MONTH}, headers=ANALYST).json()
     assert snapshot["dq_passed"] is True
-
-    policy = api.get(f"/api/months/{open_month}").json()["policies"][-1]
     runs = api.post("/api/runs", headers=ANALYST, json={"snapshot_id": snapshot["snapshot_id"],
                                                         "policy_id": policy["policy_id"],
                                                         "policy_version": policy["version"]}).json()["run_ids"]
     assert len(runs) == 3
+    dss_run, second = runs[0], runs[1]
 
-    compare = api.get(f"/api/months/{open_month}/compare").json()
-    accuracy = {k["run_id"]: k["value"] for k in compare["kpis"] if k["kpi_name"] == "budget_accuracy"}
-    dss_run = runs[0]
-    assert accuracy[dss_run] == pytest.approx(1.0, abs=1e-6)
-    violations = {k["run_id"]: k["value"] for k in compare["kpis"] if k["kpi_name"] == "floor_violations"}
-    assert violations[dss_run] == 0
+    kpis = {(k["run_id"], k["kpi_name"]): k["value"] for k in api.get(f"/api/months/{MONTH}/compare").json()["kpis"]}
+    assert kpis[(dss_run, "budget_accuracy")] == pytest.approx(1.0, abs=1e-11)   # to the VND
+    assert kpis[(dss_run, "floor_violations")] == 0
 
     top = api.get(f"/api/runs/{dss_run}/creators?limit=1").json()[0]
     assert api.get(f"/api/runs/{dss_run}/creators/{top['creator_id']}").json()
 
-    assert api.post(f"/api/runs/{dss_run}/approve", json={}, headers=HEAD).status_code == 409   # still a draft
-    assert api.post(f"/api/runs/{dss_run}/submit", json={}, headers=ANALYST).status_code == 200
-    assert api.post(f"/api/runs/{dss_run}/approve", json={}, headers=FINANCE).status_code == 403  # not the approver
-    assert api.post(f"/api/runs/{dss_run}/approve", json={}, headers=HEAD).status_code == 200
-    second = runs[1]
-    api.post(f"/api/runs/{second}/submit", json={}, headers=ANALYST)
-    assert api.post(f"/api/runs/{second}/approve", json={}, headers=HEAD).status_code == 409    # one per month
+    assert decide(api, "runs", dss_run, "approve", APPROVER) == 409    # still a draft
+    assert decide(api, "runs", dss_run, "submit", ANALYST) == 200
+    assert decide(api, "runs", dss_run, "approve", FINANCE) == 403
+    assert decide(api, "runs", dss_run, "approve", APPROVER) == 200
+    assert decide(api, "runs", second, "submit", ANALYST) == 200
+    assert decide(api, "runs", second, "approve", APPROVER) == 409     # one approved run per month
 
-    export = api.get(f"/api/runs/{dss_run}/export.csv")
-    assert export.status_code == 200 and export.text.startswith("creator_id")
+    assert api.post(f"/api/runs/{dss_run}/pay", headers=ANALYST).status_code == 403
+    paid = api.post(f"/api/runs/{dss_run}/pay", headers=FINANCE).json()
+    assert paid["status"] == "PAID" and paid["payslips"] > 0
+    registry = {r["run_id"]: r for r in api.get(f"/api/runs?month={MONTH}").json()}
+    assert registry[dss_run]["status"] == "PAID" and registry[dss_run]["paid_by"] == "finance"
 
+    from app.db import source_mysql
+    with source_mysql("finance") as conn, conn.cursor() as cur:
+        cur.execute("SELECT count(*), min(dss_run_ref) FROM creator_payout WHERE period = '2026-03'")
+        assert cur.fetchone() == (paid["payslips"], dss_run)
 
-def test_exposure_flow(api, open_month):
-    base = api.get(f"/api/exposure/{open_month}/baseline?tenure_days=90&psi=0.8").json()
-    assert {r["segment_code"] for r in base} >= {"NEW", "T1", "T3"}
-
-    plan = api.post("/api/exposure/plans", headers=ANALYST, json={"month_key": open_month, "s_new": 0.12,
-                                                                  "tenure_days": 90, "psi": 0.8, "lambda_max": 1.2}).json()
-    assert plan["solver_status"] == "OPTIMAL"
-    impossible = api.post("/api/exposure/plans", headers=ANALYST, json={"month_key": open_month, "s_new": 0.99,
-                                                                        "tenure_days": 90, "psi": 0.8, "lambda_max": 1.2}).json()
-    assert impossible["solver_status"] == "INFEASIBLE"
-
-    api.post(f"/api/plans/{plan['plan_id']}/submit", json={}, headers=ANALYST)
-    assert api.post(f"/api/plans/{plan['plan_id']}/approve", json={}, headers=HEAD).status_code == 200
-    assert len(api.get(f"/api/exposure/{open_month}/review").json()) >= 3
+    assert api.post(f"/api/runs/{dss_run}/rerun").json()["matches"] is True
+    assert api.get(f"/api/runs/{dss_run}/export").status_code == 200
+    assert len(api.get(f"/api/exposure/{MONTH}/review").json()) == 4
 
 
-def test_analytics(api, open_month):
+def test_model_management(api, policy):
+    ref = {"month_key": MONTH, "policy_id": policy["policy_id"], "policy_version": policy["version"]}
+    sweep = api.post("/api/exposure/sweep", json=ref | {"s_new_values": [0.05, 0.1, 0.99], "psi_values": [0.8]}).json()
+    assert [row["feasible"] for row in sweep] == [True, True, False]
+    seek = api.post("/api/exposure/seek-psi", json=ref | {"s_new": 0.1, "segment": "T2", "min_change": -0.2})
+    assert seek.status_code == 200 and seek.json()["feasible"]
+    seek = api.post("/api/exposure/seek-s-new", json=ref | {"psi": 0.8, "max_topup_vnd": 1e12})
+    assert seek.status_code == 200 and seek.json()["s_new"] > 0
+    assert {m["name"] for m in api.get("/api/models").json()} == {"Pay LP", "B1 keep rates", "B2 uniform scaling", "Plan LP"}
+
+
+def test_analytics(api):
     for item in api.get("/api/analytics").json():
-        assert api.get(f"/api/analytics/{item['name']}?month_key={open_month}").status_code == 200
+        assert api.get(f"/api/analytics/{item['name']}?month={MONTH}").status_code == 200

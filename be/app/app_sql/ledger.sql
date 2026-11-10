@@ -4,11 +4,12 @@
 INSERT INTO dss_settlement_ledger
 WITH
 audit AS (
-    SELECT creator_id, traffic_date,
-           argMax(account_status, (recorded_at, revision))        AS status,
-           argMax(invalid_traffic_ratio, (recorded_at, revision)) AS ivt
-    FROM fact_fraud_audit_version
-    WHERE recorded_at <= {tau:DateTime64(3)} AND traffic_date BETWEEN {month_start:Date} AND {month_end:Date}
+    SELECT c.creator_id AS creator_id, a.traffic_date AS traffic_date,
+           argMax(a.account_status, (a.recorded_at, a.revision))        AS status,
+           argMax(a.invalid_traffic_ratio, (a.recorded_at, a.revision)) AS ivt
+    FROM fact_fraud_audit_version AS a
+    INNER JOIN dim_creator AS c FINAL USING (creator_key)
+    WHERE a.recorded_at <= {tau:DateTime64(3)} AND a.traffic_date BETWEEN {month_start:Date} AND {month_end:Date}
     GROUP BY creator_id, traffic_date
 ),
 rate AS (
@@ -19,27 +20,30 @@ rate AS (
     INNER JOIN dss_run_creator_payout AS p ON p.run_id = c.run_id AND p.creator_id = c.creator_id
     WHERE c.run_id = {run_id:String} AND p.is_eligible
 )
-SELECT {run_id:String}, d.creator_id, d.category_code, d.date,
+SELECT {run_id:String}, c.creator_id, d.category_id, d.date,
        if(a.status = '', 'HELD', 'PAID'),
        if(a.status = '', toDecimal128(0, 6), toDecimal128(d.qualified_views, 0) * (1 - a.ivt)),
        d.qualified_views,
-       if(a.status = '', NULL, t.rate_vnd_per_k),
-       if(a.status = '', toDecimal128(0, 12), toDecimal128(d.qualified_views, 0) * (1 - a.ivt) / 1000 * t.rate_vnd_per_k),
+       if(a.status = '', NULL, rt.rate_vnd_per_k),
+       if(a.status = '', toDecimal128(0, 12), toDecimal128(d.qualified_views, 0) * (1 - a.ivt) / 1000 * rt.rate_vnd_per_k),
        now64(3)
-FROM fact_creator_category_daily AS d FINAL
-INNER JOIN rate AS t ON t.creator_id = d.creator_id AND t.category_code = d.category_code
-LEFT JOIN audit AS a ON a.creator_id = d.creator_id AND a.traffic_date = d.date
-WHERE d.date BETWEEN {month_start:Date} AND {month_end:Date} AND a.status IN ('', 'CLEAN', 'FLAGGED')
+FROM fact_creator_category_daily AS d
+INNER JOIN dim_creator AS c FINAL USING (creator_key)
+INNER JOIN dim_date AS t USING (date)
+INNER JOIN rate AS rt ON rt.creator_id = c.creator_id AND rt.category_code = d.category_id
+LEFT JOIN audit AS a ON a.creator_id = c.creator_id AND a.traffic_date = d.date
+WHERE t.month = toYYYYMM({month_start:Date}) AND a.status IN ('', 'CLEAN', 'FLAGGED')
 SETTINGS join_use_nulls = 0;
 
 INSERT INTO dss_settlement_ledger
 WITH
 audit AS (
-    SELECT creator_id, traffic_date,
-           argMax(account_status, (recorded_at, revision))        AS status,
-           argMax(invalid_traffic_ratio, (recorded_at, revision)) AS ivt
-    FROM fact_fraud_audit_version
-    WHERE recorded_at <= {tau:DateTime64(3)} AND traffic_date < {month_start:Date}
+    SELECT c.creator_id AS creator_id, a.traffic_date AS traffic_date,
+           argMax(a.account_status, (a.recorded_at, a.revision))        AS status,
+           argMax(a.invalid_traffic_ratio, (a.recorded_at, a.revision)) AS ivt
+    FROM fact_fraud_audit_version AS a
+    INNER JOIN dim_creator AS c FINAL USING (creator_key)
+    WHERE a.recorded_at <= {tau:DateTime64(3)} AND a.traffic_date < {month_start:Date}
     GROUP BY creator_id, traffic_date
 ),
 rate AS (
@@ -68,11 +72,12 @@ WHERE a.status IN ('CLEAN', 'FLAGGED');
 INSERT INTO dss_settlement_ledger
 WITH
 audit AS (
-    SELECT creator_id, traffic_date,
-           argMax(account_status, (recorded_at, revision))        AS status,
-           argMax(invalid_traffic_ratio, (recorded_at, revision)) AS ivt
-    FROM fact_fraud_audit_version
-    WHERE recorded_at <= {tau:DateTime64(3)} AND traffic_date < {month_start:Date}
+    SELECT c.creator_id AS creator_id, a.traffic_date AS traffic_date,
+           argMax(a.account_status, (a.recorded_at, a.revision))        AS status,
+           argMax(a.invalid_traffic_ratio, (a.recorded_at, a.revision)) AS ivt
+    FROM fact_fraud_audit_version AS a
+    INNER JOIN dim_creator AS c FINAL USING (creator_key)
+    WHERE a.recorded_at <= {tau:DateTime64(3)} AND a.traffic_date < {month_start:Date}
     GROUP BY creator_id, traffic_date
 ),
 paid AS (

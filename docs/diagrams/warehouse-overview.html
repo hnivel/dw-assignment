@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Warehouse overview</title>
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#FAF9F5; --card:#FFFFFF; --ink:#141413; --muted:#6B6A65; --rule:#E8E6DC; --accent:#C96442; --tint:#F6E9E3; --link:#3C6E8F; }
+  body { margin: 0; background: var(--paper); font-family: 'IBM Plex Sans', sans-serif; color: var(--ink); }
+  .page { width: 1720px; padding: 40px 48px 32px; box-sizing: border-box; }
+  .eyebrow { font: 500 12px 'IBM Plex Mono', monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+  h1 { font: 600 32px 'Source Serif 4', serif; margin: 6px 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin-bottom: 24px; }
+  .flow { display: grid; grid-template-columns: 1.05fr 18px 1.05fr 18px 0.95fr 18px 2.2fr 18px 1.25fr 18px 1.25fr; align-items: stretch; }
+  .arrow { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; }
+  .layer { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 14px 14px 12px; }
+  .layer.focal { border: 1.5px solid var(--accent); background: #FFFDFB; }
+  .layer h2 { font: 600 17px 'Source Serif 4', serif; margin: 0; }
+  .layer .what { font-size: 12px; color: var(--muted); margin: 2px 0 10px; line-height: 1.4; }
+  .tag { display: inline-block; font: 500 10px 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: .06em; padding: 2px 6px; border: 1px solid var(--rule); border-radius: 2px; color: var(--muted); margin-bottom: 6px; }
+  .grp { margin-top: 10px; }
+  .grp .t { font: 600 12px 'IBM Plex Sans'; color: var(--ink); margin-bottom: 4px; }
+  .grp .t span { color: var(--muted); font-weight: 400; }
+  .item { font: 12px/1.55 'IBM Plex Mono', monospace; color: var(--ink); }
+  .item .g { color: var(--muted); font-family: 'IBM Plex Sans'; }
+  .src { border-left: 3px solid var(--link); padding-left: 8px; margin-bottom: 8px; }
+  .src { font-size: 12.5px; } .src b { font-size: 12.5px; } .src div { font: 11.5px 'IBM Plex Mono', monospace; color: var(--muted); }
+  .core { display: grid; grid-template-columns: 1fr 1.15fr; gap: 12px; }
+  .box { border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px; }
+  .box.star { background: var(--tint); border-color: var(--accent); }
+  .bottom { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-top: 18px; }
+  .note { background: var(--card); border: 1px solid var(--rule); border-radius: 10px; padding: 12px 14px; font-size: 13px; line-height: 1.5; }
+  .note b { font-family: 'Source Serif 4', serif; font-size: 15px; }
+  .legend { margin-top: 14px; display: flex; gap: 22px; font-size: 12px; color: var(--muted); }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: -2px; margin-right: 6px; }
+</style>
+</head>
+<body>
+<div class="page" id="overview">
+  <div class="eyebrow">Data management · warehouse 1.3</div>
+  <h1>Everything the warehouse stores, layer by layer</h1>
+  <div class="sub">One ETL batch per month at τ (month end + 3 days, 12:00 UTC). Data moves left to right; model results return into the dss layer; approvals live in PostgreSQL.</div>
+
+  <div class="flow">
+    <div class="layer">
+      <span class="tag">Sources</span>
+      <h2>6 operational databases</h2>
+      <div class="what">Owned by six teams, each designed differently</div>
+      <div class="src"><b>S1 Video Analytics</b> · PostgreSQL<div>video_catalog, play_events, video_daily_stats</div></div>
+      <div class="src"><b>S2 Content Distribution</b> · MySQL<div>impression, impression_daily, capacity_forecast</div></div>
+      <div class="src"><b>S3 Trust &amp; Safety</b> · PostgreSQL<div>AuditResults (revisions)</div></div>
+      <div class="src"><b>S4 Creator CRM</b> · MySQL<div>creator, contract (overwritten)</div></div>
+      <div class="src"><b>S5 Finance</b> · MySQL<div>creator_payout, fund_budget</div></div>
+      <div class="src"><b>S6 Reference</b> · PostgreSQL<div>category, holiday, province, country mappings</div></div>
+    </div>
+    <div class="arrow">→</div>
+
+    <div class="layer">
+      <span class="tag">raw · 15 tables</span>
+      <h2>Untouched copy</h2>
+      <div class="what">Source columns and types + _batch_id, _ingested_at. Rows ≤ τ only; 60-day look-back + anti-join for large tables</div>
+      <div class="item">raw_va_video_catalog<br>raw_va_play_events<br>raw_va_video_daily_stats<br>raw_cd_impression<br>raw_cd_impression_daily<br>raw_cd_capacity_forecast<br>raw_ts_audit_results<br>raw_crm_creator<br>raw_crm_contract<br>raw_fin_creator_payout<br>raw_fin_fund_budget<br>raw_ref_category_mapping<br>raw_ref_holiday_calendar<br>raw_ref_province_mapping<br>raw_ref_country_mapping</div>
+    </div>
+    <div class="arrow">→</div>
+
+    <div class="layer">
+      <span class="tag">stg · 18 views</span>
+      <h2>Cleaned, standardized</h2>
+      <div class="what">One view per raw table + 3 helpers. Ids, UTC time, ms, ratios, codes</div>
+      <div class="item">stg_va_*, stg_cd_*, stg_ts_*<br>stg_crm_*, stg_fin_*, stg_ref_*<br><span class="g">helpers:</span><br>stg_crm_creator_state<br>stg_crm_creator_change<br>stg_row_status</div>
+      <div class="grp"><div class="t">stg_rejected <span>· table</span></div><div class="item"><span class="g">bad rows + reason, retried next batch (NO_CREATOR, BAD_DATE, BAD_CODE, BAD_AMOUNT)</span></div></div>
+    </div>
+    <div class="arrow">→</div>
+
+    <div class="layer focal">
+      <span class="tag">core · 16 tables</span>
+      <h2>Star schema (fact constellation)</h2>
+      <div class="what">Facts carry the SCD2 creator_key of the version valid on their day (ASOF join)</div>
+      <div class="core">
+        <div>
+          <div class="box"><div class="t" style="font:600 12px 'IBM Plex Sans'">Dimensions</div>
+            <div class="item">dim_creator <span class="g">SCD2: tier, segment, valid_from/to</span><br>dim_creator_pii <span class="g">restricted</span><br>dim_video<br>dim_category<br>dim_date<br>dim_month</div></div>
+          <div class="box" style="margin-top:10px"><div class="t" style="font:600 12px 'IBM Plex Sans'">Mappings</div>
+            <div class="item">map_category<br>map_creator_identity</div></div>
+        </div>
+        <div>
+          <div class="box star"><div class="t" style="font:600 12px 'IBM Plex Sans'">Central fact (slide 20)</div>
+            <div class="item">fact_creator_category_daily<br><span class="g">creator version × category × day</span></div></div>
+          <div class="box" style="margin-top:10px"><div class="t" style="font:600 12px 'IBM Plex Sans'">Other facts</div>
+            <div class="item">fact_video_daily <span class="g">video × day</span><br>fact_play_event <span class="g">sample</span><br>fact_impression_event <span class="g">sample</span><br>fact_fraud_audit_version <span class="g">every revision</span><br>fact_finance_payout_month <span class="g">creator × month</span><br>fact_fund_budget_month <span class="g">month</span><br>fact_capacity_forecast_month <span class="g">month</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="arrow">→</div>
+
+    <div class="layer">
+      <span class="tag">mart · 4 tables</span>
+      <h2>Monthly model inputs</h2>
+      <div class="what">Frozen per snapshot; models read only these</div>
+      <div class="grp"><div class="t">mart_creator_category_month</div><div class="item"><span class="g">snapshot × creator × category: gross, invalid, held, blocked, net, released views (Q1)</span></div></div>
+      <div class="grp"><div class="t">mart_creator_month</div><div class="item"><span class="g">snapshot × creator: tier/segment at start, eligibility, last pay, a_i (Q2)</span></div></div>
+      <div class="grp"><div class="t">mart_segment_month</div><div class="item"><span class="g">month × segment: L, w, p for the Plan LP (Q12)</span></div></div>
+      <div class="grp"><div class="t">mart_dq_result</div><div class="item"><span class="g">snapshot × check: six-check gate (Q9)</span></div></div>
+    </div>
+    <div class="arrow">→</div>
+
+    <div class="layer">
+      <span class="tag">dss · 6 tables</span>
+      <h2>Model results</h2>
+      <div class="what">Written per run or plan; never overwritten</div>
+      <div class="grp"><div class="t">dss_run_category_rpm</div><div class="item"><span class="g">run × category: rate r_c</span></div></div>
+      <div class="grp"><div class="t">dss_run_creator_category</div><div class="item"><span class="g">run × creator × category: bonus, merit</span></div></div>
+      <div class="grp"><div class="t">dss_run_creator_payout</div><div class="item"><span class="g">run × creator: merit, top-up, a_i, pay</span></div></div>
+      <div class="grp"><div class="t">dss_kpi_result</div><div class="item"><span class="g">run × KPI</span></div></div>
+      <div class="grp"><div class="t">dss_settlement_ledger</div><div class="item"><span class="g">creator × category × day paid: PAID, HELD, RELEASED, ADJUSTED</span></div></div>
+      <div class="grp"><div class="t">dss_exposure_plan_segment</div><div class="item"><span class="g">plan × segment: planned impressions, forecast</span></div></div>
+    </div>
+  </div>
+
+  <div class="bottom">
+    <div class="note"><b>Metadata</b><br><code style="font-family:'IBM Plex Mono'">etl_batch_count</code>: rows per batch, table and layer (raw, rejected, core). Every table keeps lineage columns _batch_id, _ingested_at, _version.</div>
+    <div class="note"><b>Outside the warehouse (PostgreSQL)</b><br>app_user, input_snapshot (τ), policy (versions), payout_run, exposure_plan, decision_log. Status, approvals and the one-approval-per-month rule.</div>
+    <div class="note"><b>Loop back</b><br>Finance pays an approved run into S5 creator_payout; the next batch loads it into fact_finance_payout_month, which sets next month's floors.</div>
+  </div>
+  <div class="legend"><span><span class="sw" style="border:1.5px solid #C96442"></span>focal layer</span><span><span class="sw" style="background:#F6E9E3;border:1px solid #C96442"></span>central fact of the star</span><span><span class="sw" style="background:#3C6E8F"></span>source system</span><span>Total in ClickHouse: 15 raw · 18 stg views + stg_rejected · 16 core · 4 mart · 6 dss · 1 metadata</span></div>
+</div>
+</body>
+</html>

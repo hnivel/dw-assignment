@@ -7,6 +7,7 @@ from pathlib import Path
 
 import clickhouse_connect
 import psycopg
+import pymysql
 from psycopg.rows import dict_row
 
 APP_DIR = Path(__file__).parent
@@ -44,6 +45,30 @@ def app_db():
         yield conn
 
 
+@contextmanager
+def source_pg(database: str):
+    conninfo = psycopg.conninfo.make_conninfo(_pg_conninfo(), dbname=database)
+    with psycopg.connect(conninfo, autocommit=True, row_factory=dict_row) as conn:
+        yield conn
+
+
+@contextmanager
+def source_mysql(database: str | None):
+    conn = pymysql.connect(
+        host=os.environ.get("MYSQL_HOST", "localhost"),
+        port=int(os.environ.get("MYSQL_PORT", "3306")),
+        user=os.environ.get("MYSQL_USER", "root"),
+        password=os.environ.get("MYSQL_PASSWORD", ""),
+        database=database,
+        autocommit=True,
+        charset="utf8mb4",
+    )
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
 def statements(sql: str) -> list[str]:
     """Split a SQL file into statements; a statement ends with ';' at the end of a line."""
     parts = re.split(r";[ \t]*(?:\n|$)", sql)
@@ -51,8 +76,12 @@ def statements(sql: str) -> list[str]:
 
 
 def query_file(name: str) -> list[str]:
-    folder = SQL_DIR if re.fullmatch(r"[QX]\d+", name) else APP_SQL_DIR
-    return statements((folder / f"{name}.sql").read_text(encoding="utf-8"))
+    """Q1 resolves to sql/Q01-<slug>.sql; any other name to app_sql/<name>.sql."""
+    if re.fullmatch(r"[QX]\d+", name):
+        path = next(SQL_DIR.glob(f"{name[0]}{int(name[1:]):02d}-*.sql"))
+    else:
+        path = APP_SQL_DIR / f"{name}.sql"
+    return statements(path.read_text(encoding="utf-8"))
 
 
 def _used(sql: str, params: dict) -> dict | None:

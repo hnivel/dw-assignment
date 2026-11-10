@@ -9,62 +9,67 @@ CATEGORIES = ["EDU", "TECH", "MUSIC", "ENT", "GENERAL"]
 
 
 @dataclass
-class PayoutSolution:
-    status: str                      # OPTIMAL or INFEASIBLE
-    rpm: dict[str, float]
-    topup: dict[str, float]          # creator_id -> t_i
-    stage1_topup: float = 0.0
-    max_rpm_change: float = 0.0
+class PaySolution:
+    status: str                    # OPTIMAL or INFEASIBLE
+    rates: dict[str, float]        # r_c
+    topups: dict[str, float]       # u_i (only creators with u_i > 1e-6)
+    topup_best: float = 0.0        # U*
+    delta: float = 0.0             # largest relative change vs q_c
 
 
-def solve_payout(
-    weighted_by_category: dict[str, float],
-    protected: dict[str, tuple[dict[str, float], float]],
-    rpm_prev: dict[str, float],
-    distributable: float,
+def solve_pay(
+    views_by_category: dict[str, float],
+    protected: dict[str, tuple[dict[str, float], float, float]],
+    adjustment_total: float,
+    rates_prev: dict[str, float],
+    budget: float,
     edu_multiplier: float,
-    rpm_min: float,
+    rate_min: float,
     topup_tolerance: float,
-) -> PayoutSolution:
-    """Two-stage LP: (1) minimize total top-up; (2) among near-optimal plans, keep RPM closest to last month.
+) -> PaySolution:
+    """Pay LP (slide 7). Decisions r_c (RPM per category) and u_i (top-up per protected creator i).
 
-    weighted_by_category: W_c, weighted thousand views of eligible creators per category.
-    protected: creator_id -> ({category: W_ic}, floor F_i).
+    views_by_category: V_c = sum_i v_ic over all paid creators, raw weighted views.
+    protected: i -> ({c: v_ic}, F_i, a_i).
+    adjustment_total: sum_i a_i over all paid creators (protected or not).
     """
-    cats = [c for c in CATEGORIES if c in weighted_by_category or c in rpm_prev]
+    cats = [c for c in CATEGORIES if c in views_by_category or c in rates_prev]
+    cats += [c for c in views_by_category if c not in cats]
+    cats += [c for c in rates_prev if c not in cats]
     ids = list(protected)
     n_r, n_t = len(cats), len(ids)
 
-    a_eq = [[weighted_by_category.get(c, 0.0) for c in cats] + [1.0] * n_t]
-    b_eq = [distributable]
+    # Sigma_c r_c V_c / 1000 + Sigma_i u_i + Sigma_i a_i = B.
+    a_eq = [[views_by_category.get(c, 0.0) / 1000 for c in cats] + [1.0] * n_t]
+    b_eq = [budget - adjustment_total]
     a_ub, b_ub = [], []
     for k, creator in enumerate(ids):
-        views, floor = protected[creator]
-        row = [-views.get(c, 0.0) for c in cats] + [0.0] * n_t
+        views, floor, adjustment = protected[creator]
+        row = [-v / 1000 for v in (views.get(c, 0.0) for c in cats)] + [0.0] * n_t
         row[n_r + k] = -1.0
         a_ub.append(row)
-        b_ub.append(-floor)
+        b_ub.append(adjustment - floor)
     if "EDU" in cats and "GENERAL" in cats:
         row = [0.0] * (n_r + n_t)
         row[cats.index("EDU")] = -1.0
         row[cats.index("GENERAL")] = edu_multiplier
         a_ub.append(row)
         b_ub.append(0.0)
-    bounds = [(rpm_min, None)] * n_r + [(0, None)] * n_t
+    bounds = [(rate_min, None)] * n_r + [(0, None)] * n_t
 
     stage1 = linprog([0.0] * n_r + [1.0] * n_t, A_ub=a_ub or None, b_ub=b_ub or None,
                      A_eq=a_eq, b_eq=b_eq, bounds=bounds, method="highs")
     if stage1.status != 0:
-        return PayoutSolution("INFEASIBLE", {}, {})
-    best_topup = float(stage1.fun)
+        return PaySolution("INFEASIBLE", {}, {})
+    topup_best = float(stage1.fun)
 
-    # Stage 2 adds z = largest relative RPM change: |r_c - r_prev_c| <= z * r_prev_c.
+    # Stage 2 adds delta = largest relative rate change: |r_c - q_c| <= delta * q_c.
     a2 = [row + [0.0] for row in a_ub]
     b2 = list(b_ub)
     a2.append([0.0] * n_r + [1.0] * n_t + [0.0])
-    b2.append(best_topup * (1 + topup_tolerance) + 1e-6 * max(best_topup, 1.0))
+    b2.append(topup_best * (1 + topup_tolerance) + 1e-6 * max(topup_best, 1.0))
     for j, c in enumerate(cats):
-        prev = rpm_prev.get(c) or 0.0
+        prev = rates_prev.get(c) or 0.0
         if prev <= 0:
             continue
         up = [0.0] * (n_r + n_t + 1)
@@ -80,12 +85,12 @@ def solve_payout(
                      A_eq=[row + [0.0] for row in a_eq], b_eq=b_eq,
                      bounds=bounds + [(0, None)], method="highs")
     x = stage2.x if stage2.status == 0 else np.append(stage1.x, 0.0)
-    return PayoutSolution(
+    return PaySolution(
         status="OPTIMAL",
-        rpm={c: float(x[j]) for j, c in enumerate(cats)},
-        topup={creator: float(x[n_r + k]) for k, creator in enumerate(ids) if x[n_r + k] > 1e-6},
-        stage1_topup=best_topup,
-        max_rpm_change=float(x[-1]) if stage2.status == 0 else 0.0,
+        rates={c: float(x[j]) for j, c in enumerate(cats)},
+        topups={creator: float(x[n_r + k]) for k, creator in enumerate(ids) if x[n_r + k] > 1e-6},
+        topup_best=topup_best,
+        delta=float(x[-1]) if stage2.status == 0 else 0.0,
     )
 
 
@@ -100,25 +105,43 @@ def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
 
 
 @dataclass
-class ExposureSolution:
-    status: str
-    planned_k: dict[str, float]
-    objective: float = 0.0
+class PlanSolution:
+    status: str                    # OPTIMAL or INFEASIBLE
+    impressions: dict[str, float]  # x_s
+    watch_time: float = 0.0        # Sigma_s w_s x_s
 
 
-def solve_exposure(baseline_k: dict[str, float], watch_per_k: dict[str, float], payout_per_k: dict[str, float],
-                   s_new: float, psi: float, lambda_max: float, distributable: float) -> ExposureSolution:
-    """Max total watch time over impressions per segment (X1-X4 of spec v2, section 4.3)."""
-    segs = list(baseline_k)
-    total = sum(baseline_k.values())
-    bounds = [(0, None) if g == "NEW" else (psi * baseline_k[g], lambda_max * baseline_k[g]) for g in segs]
-    a_ub = [[payout_per_k[g] for g in segs]]
-    b_ub = [distributable]
+def solve_plan(last: dict[str, float], watch: dict[str, float], pay: dict[str, float],
+               total: float, budget: float, s_new: float, psi: float, upper: float = 1.2) -> PlanSolution:
+    """Plan LP (slide 9). Decision x_s, impressions per segment s.
+
+    last: L_s, watch: w_s, pay: p_s, total: T, budget: B, s_new: minimum NEW share, psi: band floor factor.
+    """
+    segs = list(last)
+    bounds = [(0, None) if s == "NEW" else (psi * last[s], upper * last[s]) for s in segs]
+    a_ub = [[pay[s] for s in segs]]
+    b_ub = [budget]
     if "NEW" in segs:
-        a_ub.append([-1.0 if g == "NEW" else 0.0 for g in segs])
+        a_ub.append([-1.0 if s == "NEW" else 0.0 for s in segs])
         b_ub.append(-s_new * total)
-    res = linprog([-watch_per_k[g] for g in segs], A_ub=a_ub, b_ub=b_ub,
+    res = linprog([-watch[s] for s in segs], A_ub=a_ub, b_ub=b_ub,
                   A_eq=[[1.0] * len(segs)], b_eq=[total], bounds=bounds, method="highs")
     if res.status != 0:
-        return ExposureSolution("INFEASIBLE", {})
-    return ExposureSolution("OPTIMAL", {g: float(v) for g, v in zip(segs, res.x)}, float(-res.fun))
+        return PlanSolution("INFEASIBLE", {})
+    return PlanSolution("OPTIMAL", {s: float(v) for s, v in zip(segs, res.x)}, float(-res.fun))
+
+
+def new_share_max(last: dict[str, float], total: float, psi: float) -> float:
+    """Hard limit s_new_max = 1 - psi * Sigma_{s != NEW} L_s / T (slide 9)."""
+    others = sum(v for s, v in last.items() if s != "NEW")
+    return 1 - psi * others / total
+
+
+def forecast_topup(impressions: dict[str, float], last: dict[str, float],
+                   protected: list[tuple[str, float, float]]) -> float:
+    """Forecast top-up (slides 9-10): Sigma max(0, F - merit_last * x_s / L_s)."""
+    total = 0.0
+    for segment, merit_last, floor in protected:
+        forecast_merit = merit_last * impressions[segment] / last[segment]
+        total += max(0.0, floor - forecast_merit)
+    return total

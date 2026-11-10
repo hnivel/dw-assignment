@@ -1,43 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App, Button, Col, Drawer, Form, InputNumber, Row as GridRow, Segmented, Select, Space } from 'antd'
+import { App, Button, Drawer, Segmented, Select, Space } from 'antd'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
-import { CATEGORIES, format, SCENARIOS, type Kind } from '../format'
-import { KpiStrip, PageHead, ResultPill, Section, StatusPill, useAction } from '../ui'
+import { CATEGORIES, format, formatPolicy, PAYOUT_RULES, PLAN_POLICY, SCENARIOS, type Kind } from '../format'
+import { DecisionButtons, KpiStrip, PageHead, ResultPill, Section, StatusPill, useAction } from '../ui'
 import type { MonthOverview, TabProps } from './types'
 
 type Compare = { runs: Row[]; kpis: Row[]; rpm: Row[]; income: Row[] }
-
-// [field, label, shown as %, step]
-const POLICY: [string, string, boolean, number][] = [
-  ['fund_vnd', 'Monthly fund (VND)', false, 100_000_000],
-  ['reserve_ratio', 'Held back for late fraud', true, 1],
-  ['floor_ratio', 'Protected creators keep at least', true, 1],
-  ['min_videos', 'Videos per month to count as active', false, 1],
-  ['edu_multiplier', 'Education rate vs General, at least ×', false, 0.1],
-  ['rpm_min_vnd', 'Lowest rate per 1,000 views (VND)', false, 500],
-  ['bonus_max_ratio', 'Largest engagement bonus', true, 1],
-  ['cr_low_ratio', 'Bonus starts at completion of', true, 5],
-  ['cr_high_ratio', 'Full bonus at completion of', true, 5],
-  ['topup_tolerance', 'Extra top-up allowed to keep rates steady', true, 1],
-]
+type Reproduction = { matches: boolean; creators: number; max_diff_vnd: number }
 
 const KPIS: [string, string, Kind][] = [
   ['budget_accuracy', 'Budget used', 'share'],
   ['floor_violations', 'Protected creators below their floor', 'int'],
-  ['merit_share', 'Paid on views (not top-up)', 'share'],
+  ['merit_share', 'Share paid on views (not top-up)', 'share'],
+  ['max_rpm_change', 'Largest rate change vs last month', 'share'],
   ['protected_creators', 'Protected creators', 'int'],
   ['creators_paid', 'Creators paid', 'int'],
   ['edu_general_ratio', 'Education rate ÷ General rate', 'num'],
-  ['max_rpm_change', 'Largest rate change vs last month', 'share'],
 ]
 const SCENARIO_ORDER = ['DSS_LP', 'B2_UNIFORM', 'B1_KEEP_RPM']
-const BAR_COLORS = ['#a9a291', '#1f5c4a', '#a2650f', '#5f7386']
+const BAR_COLORS = ['#CFCBBE', '#C96442', '#8A8880', '#5E6E7A']
+const AXIS_TICK = { fontSize: 12, fill: '#6B6A65' }
 
 const isBad = (kpi: string, v: number) => (kpi === 'budget_accuracy' && v > 1.005) || (kpi === 'floor_violations' && v > 0)
 
-export function PayoutTab({ month, version, refresh }: TabProps) {
+export function PayoutTab({ month, version, refresh, user }: TabProps) {
   const { message } = App.useApp()
   const { busy, run } = useAction(refresh, message)
   const [overview, setOverview] = useState<MonthOverview>()
@@ -47,18 +35,13 @@ export function PayoutTab({ month, version, refresh }: TabProps) {
   const [creators, setCreators] = useState<Row[]>([])
   const [creator, setCreator] = useState<Row>()
   const [explain, setExplain] = useState<Row[]>([])
-  const [form] = Form.useForm()
+  const [reproduced, setReproduced] = useState<Record<string, Reproduction>>({})
 
   useEffect(() => {
-    api.get<MonthOverview>(`/api/months/${month}`).then((o) => {
-      setOverview(o)
-      const policy = o.policies[o.policies.length - 1]
-      if (policy) form.setFieldsValue(Object.fromEntries(POLICY.map(([k, , pct]) => [k, Number(policy[k]) * (pct ? 100 : 1)])))
-    })
+    api.get<MonthOverview>(`/api/months/${month}/overview`).then(setOverview)
     api.get<Compare>(`/api/months/${month}/compare`).then(setCompare)
-  }, [month, version, form])
+  }, [month, version])
 
-  // Latest calculated run of each approach.
   const latest = useMemo(() => {
     const byScenario: Record<string, Row> = {}
     for (const r of compare?.runs ?? []) byScenario[String(r.scenario)] = r
@@ -94,30 +77,33 @@ export function PayoutTab({ month, version, refresh }: TabProps) {
 
   const snapshot = overview?.snapshots[overview.snapshots.length - 1]
   const policy = overview?.policies[overview.policies.length - 1]
-  const canCalculate = Boolean(snapshot?.dq_passed && policy)
 
   const openCreator = (row: Row) => {
     setCreator(row)
+    setExplain([])
     api.get(`/api/runs/${detailRun}/creators/${row.creator_id}`).then(setExplain)
   }
 
-  const savePolicy = () => form.validateFields().then((values) => run('Policy saved as a new version', () =>
-    api.post('/api/policies', {
-      month_key: month,
-      ...Object.fromEntries(POLICY.map(([k, , pct]) => [k, values[k] / (pct ? 100 : 1)])),
-    })))
+  const reproduce = (runId: string) => run('Run reproduced', async () => {
+    const result = await api.post<Reproduction>(`/api/runs/${runId}/rerun`)
+    setReproduced((current) => ({ ...current, [runId]: result }))
+  })
+
+  const first = explain[0]
 
   return (
     <>
       <PageHead
-        title="Creator payouts"
-        lead="Set the payout policy, compare three ways of splitting the fund, and send the recommended split for approval."
-        actions={<Button type="primary" size="large" loading={busy} disabled={!canCalculate}
-          onClick={() => run('Payouts calculated', () => api.post('/api/runs', {
-            snapshot_id: snapshot?.snapshot_id, policy_id: policy?.policy_id, policy_version: policy?.version,
-          }))}>Calculate payouts</Button>}
+        title="Payouts"
+        actions={user === 'analyst' && (
+          <Button type="primary" size="large" loading={busy} disabled={!snapshot || !policy}
+            onClick={() => run('Payouts calculated', () => api.post('/api/runs', {
+              snapshot_id: snapshot?.snapshot_id, policy_id: policy?.policy_id, policy_version: policy?.version,
+            }))}>Calculate payouts</Button>
+        )}
       />
-      {!snapshot && <div className="notice" style={{ marginBottom: 20 }}>Prepare the month data first (step 01).</div>}
+      {!snapshot && <div className="notice">Freeze the month data first (Pay, Month data).</div>}
+      {snapshot && !snapshot.dq_passed && <div className="notice bad">The frozen month failed the quality gate. Payouts can be calculated for review but not approved.</div>}
 
       {recommended && (
         <KpiStrip items={[
@@ -125,78 +111,76 @@ export function PayoutTab({ month, version, refresh }: TabProps) {
           { label: 'Protected creators below floor', value: format(kpi(recommended.run_id, 'floor_violations'), 'int'),
             tone: kpi(recommended.run_id, 'floor_violations') > 0 ? 'bad' : 'good', note: `of ${format(kpi(recommended.run_id, 'protected_creators'), 'int')} protected` },
           { label: 'Paid on views', value: format(kpi(recommended.run_id, 'merit_share'), 'share'), note: 'The rest is top-up' },
-          { label: 'Status', value: String(recommended.status).charAt(0) + String(recommended.status).slice(1).toLowerCase(),
-            tone: recommended.status === 'APPROVED' ? 'good' : undefined, note: String(recommended.run_id) },
+          { label: 'Status', value: format(recommended.status, 'status'), tone: ['APPROVED', 'PAID'].includes(String(recommended.status)) ? 'good' : undefined,
+            note: recommended.status === 'PAID' ? 'Creators have been paid' : 'Recommended split' },
         ]} />
       )}
 
-      <div className="grid-2" style={{ marginBottom: 20 }}>
-        <Section title="Payout policy" sub={policy ? `Version ${policy.version}` : 'No policy'} extra={<Button onClick={savePolicy} loading={busy}>Save as new version</Button>}>
-          <Form form={form} layout="vertical" requiredMark={false}>
-            <GridRow gutter={16}>
-              {POLICY.map(([key, title, pct, step]) => (
-                <Col span={12} key={key}>
-                  <Form.Item name={key} label={title} rules={[{ required: true, message: 'Required' }]} style={{ marginBottom: 14 }}>
-                    {pct
-                      ? <InputNumber style={{ width: '100%' }} step={step} min={0} max={100} addonAfter="%" className="num" />
-                      : <InputNumber<number> style={{ width: '100%' }} step={step} min={0} className="num"
-                          formatter={(v) => `${v}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                          parser={(v) => Number(`${v}`.replace(/,/g, ''))} />}
-                  </Form.Item>
-                </Col>
-              ))}
-            </GridRow>
-          </Form>
+      <Section title="Policy" sub={policy ? `Version ${policy.version}, saved by ${policy.created_by}. Change it on the Plan page.` : 'No policy for this month'}>
+        <dl className="facts">
+          {policy && [...PLAN_POLICY, ...PAYOUT_RULES].map((f) => (
+            <div key={f.key}><dt>{f.title}</dt><dd>{formatPolicy(f, policy[f.key])}</dd></div>
+          ))}
+        </dl>
+      </Section>
+
+      <Section title="The three approaches" sub="Latest calculation of each approach this month" flush>
+        <DataTable rows={latest} empty="No payouts calculated yet" columns={[
+          { key: 'scenario', title: 'Approach', render: (r) => <span className={r.scenario === 'DSS_LP' ? 'recommended' : undefined}>{format(r.scenario, 'scenario')}</span> },
+          { key: 'solver_status', title: 'Result', render: (r) => <ResultPill result={r.solver_status} /> },
+          { key: 'status', title: 'Status', render: (r) => <StatusPill status={r.status} /> },
+          {
+            key: 'actions', title: '', render: (r) => (
+              <Space size={6} wrap>
+                <DecisionButtons kind="runs" item={r} user={user} run={run} />
+                {r.status === 'APPROVED' && user === 'finance' && (
+                  <Button size="small" type="primary" onClick={() => run('Creators paid', () => api.post(`/api/runs/${r.run_id}/pay`))}>Pay creators</Button>
+                )}
+                {['APPROVED', 'PAID'].includes(String(r.status)) && <Button size="small" href={`/api/runs/${r.run_id}/export`}>Download payout file</Button>}
+                <Button size="small" type="text" onClick={() => reproduce(String(r.run_id))}>Reproduce this run</Button>
+              </Space>
+            ),
+          },
+          {
+            key: 'reproduced', title: 'Reproduction', render: (r) => {
+              const result = reproduced[String(r.run_id)]
+              if (!result) return <span className="muted">-</span>
+              return result.matches
+                ? <span className="cell-good">Reproduced exactly ({format(result.creators, 'int')} creators)</span>
+                : <span className="cell-bad">Differs by up to {format(result.max_diff_vnd, 'vnd')} VND</span>
+            },
+          },
+        ]} />
+      </Section>
+
+      <div className="grid-even">
+        <Section title="Comparison" sub="Red marks a broken rule: over budget or a protected creator below the floor" flush>
+          <DataTable rows={comparison} columns={[
+            { key: 'kpi', title: '' },
+            ...latest.map((r) => ({
+              key: String(r.run_id), title: SCENARIOS[String(r.scenario)], kind: 'num' as Kind,
+              render: (row: Row) => {
+                const cell = row[String(r.run_id)] as { value: number; kind: Kind; key: string }
+                return <span className={`num ${isBad(cell.key, cell.value) ? 'cell-bad' : ''}`}>{format(cell.value, cell.kind)}</span>
+              },
+            })),
+          ]} empty="No payouts calculated yet" />
         </Section>
 
         <Section title="Rate per 1,000 views" sub="Last month and each approach, by category (VND)">
-          <ResponsiveContainer width="100%" height={360}>
-            <BarChart data={rates} barGap={2} margin={{ top: 8, right: 8, left: 8, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#e1ddd2" />
-              <XAxis dataKey="category" tickLine={false} axisLine={{ stroke: '#c9c3b5' }} tick={{ fontSize: 12 }} />
-              <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 12, fontFamily: 'IBM Plex Mono' }}
-                tickFormatter={(v: number) => v.toLocaleString('en-US')} />
-              <Tooltip formatter={(v: number) => `${Math.round(v).toLocaleString('en-US')} VND`} cursor={{ fill: '#f4f2ec' }} />
-              <Legend iconType="square" wrapperStyle={{ fontSize: 12 }} />
+          <ResponsiveContainer width="100%" height={300}>
+            <BarChart data={rates} barGap={2} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="#F0EEE6" />
+              <XAxis dataKey="category" tickLine={false} axisLine={{ stroke: '#DEDCD1' }} tick={AXIS_TICK} />
+              <YAxis tickLine={false} axisLine={false} tick={AXIS_TICK} tickFormatter={(v: number) => v.toLocaleString('en-US')} />
+              <Tooltip formatter={(v: number) => `${Math.round(v).toLocaleString('en-US')} VND`} cursor={{ fill: '#FAF9F5' }} />
+              <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
               {['Last month', ...latest.map((r) => SCENARIOS[String(r.scenario)])].map((name, i) =>
-                <Bar key={name} dataKey={name} fill={BAR_COLORS[i % BAR_COLORS.length]} maxBarSize={22} />)}
+                <Bar key={name} dataKey={name} fill={BAR_COLORS[i % BAR_COLORS.length]} maxBarSize={20} radius={[3, 3, 0, 0]} isAnimationActive={false} />)}
             </BarChart>
           </ResponsiveContainer>
         </Section>
       </div>
-
-      <Section title="Comparison of approaches" sub="Latest calculation of each approach this month" flush>
-        <DataTable rows={comparison} columns={[
-          { key: 'kpi', title: '' },
-          ...latest.map((r) => ({
-            key: String(r.run_id), title: SCENARIOS[String(r.scenario)], kind: 'num' as Kind,
-            render: (row: Row) => {
-              const cell = row[String(r.run_id)] as { value: number; kind: Kind; key: string }
-              return <span className={`num ${isBad(cell.key, cell.value) ? 'cell-bad' : ''}`}>{format(cell.value, cell.kind)}</span>
-            },
-          })),
-        ]} empty="No payouts calculated yet" />
-      </Section>
-
-      <Section title="Calculations this month" flush>
-        <DataTable rows={overview?.runs ?? []} columns={[
-          'run_id', 'scenario',
-          { key: 'solver_status', title: 'Result', render: (r) => <ResultPill result={r.solver_status} /> },
-          { key: 'status', title: 'Status', render: (r) => <StatusPill status={r.status} /> },
-          'created_by', 'decided_by',
-          {
-            key: 'actions', title: '', render: (r) => (
-              <Space size={4}>
-                {r.status === 'DRAFT' && r.solver_status !== 'INFEASIBLE' &&
-                  <Button size="small" onClick={() => run('Sent for approval', () => api.post(`/api/runs/${r.run_id}/submit`))}>Send for approval</Button>}
-                {r.status === 'SUBMITTED' && <Button size="small" type="primary" onClick={() => run('Approved', () => api.post(`/api/runs/${r.run_id}/approve`))}>Approve</Button>}
-                {r.status === 'SUBMITTED' && <Button size="small" danger onClick={() => run('Rejected', () => api.post(`/api/runs/${r.run_id}/reject`))}>Reject</Button>}
-                {r.status === 'APPROVED' && <Button size="small" href={`/api/runs/${r.run_id}/export.csv`}>Download payout file</Button>}
-              </Space>
-            ),
-          },
-        ]} empty="No calculations yet" />
-      </Section>
 
       <Section title="How creator income changes" sub="Compared with last month's payout"
         extra={<Segmented value={incomeBy} onChange={(v) => setIncomeBy(v as 'tier' | 'category')}
@@ -209,27 +193,29 @@ export function PayoutTab({ month, version, refresh }: TabProps) {
         ]} />
       </Section>
 
-      <Section title="Creator detail" sub="Click a creator to see how the payout was built"
-        extra={<Select style={{ width: 280 }} value={detailRun} onChange={setDetailRun} placeholder="Choose a calculation"
-          options={(overview?.runs ?? []).filter((r) => r.solver_status !== 'INFEASIBLE').map((r) => ({
-            value: String(r.run_id), label: `${SCENARIOS[String(r.scenario)]} · ${r.run_id}` }))} />} flush>
+      <Section title="Creators" sub="Largest payouts first. Click a creator to see how the payout was built."
+        extra={<Select style={{ width: 240 }} value={detailRun} onChange={setDetailRun} placeholder="Choose an approach"
+          options={latest.map((r) => ({ value: String(r.run_id), label: SCENARIOS[String(r.scenario)] }))} />} flush>
         <DataTable rows={creators} onRowClick={openCreator}
           columns={['creator_id', 'tier_at_start', 'dominant_category_code', 'is_protected', 'payout_prev_vnd', 'payout_gross_vnd', 'change_ratio']} />
       </Section>
 
-      <Drawer width={760} open={Boolean(creator)} onClose={() => setCreator(undefined)}
+      <Drawer width={1120} open={Boolean(creator)} onClose={() => setCreator(undefined)}
         title={creator ? `Creator ${creator.creator_id}` : ''}>
         {creator && (
           <>
             <KpiStrip items={[
-              { label: 'Payout', value: format(explain[0]?.payout_gross_vnd ?? creator.payout_gross_vnd, 'vndShort') },
-              { label: 'Last month', value: format(creator.payout_prev_vnd, 'vndShort') },
-              { label: 'Top-up', value: format(explain[0]?.topup_vnd_exact, 'vndShort'), tone: Number(explain[0]?.topup_vnd_exact) > 0 ? 'warn' : undefined },
-              { label: 'Fraud correction', value: format(explain[0]?.audit_adjustment_vnd, 'vndShort') },
+              { label: 'Payout', value: format(first?.payout_gross_vnd ?? creator.payout_gross_vnd, 'vndShort'), note: `Last month ${format(creator.payout_prev_vnd, 'vndShort')}` },
+              { label: 'Earned on views', value: format(explain.reduce((s, r) => s + Number(r.merit_vnd_exact), 0), 'vndShort') },
+              { label: 'Top-up', value: format(first?.topup_vnd_exact, 'vndShort'), tone: Number(first?.topup_vnd_exact) > 0 ? 'warn' : undefined,
+                note: first?.topup_reason ? String(first.topup_reason) : 'Paid to keep a protected creator at the floor' },
+              { label: 'Fraud correction', value: format(first?.audit_adjustment_vnd, 'vndShort'), note: 'Late fraud findings from earlier months' },
             ]} />
-            <DataTable rows={explain} columns={['category_code', 'gross_qviews', 'invalid_qviews', 'held_qviews',
-              'released_qviews', 'completion_ratio', 'engagement_bonus_ratio', 'rpm_vnd', 'merit_vnd_exact']} />
-            <p className="note">Earned on views = paid views (after removing invalid traffic) × (1 + engagement bonus) × rate per 1,000 views.</p>
+            <Section title="Per category" flush>
+              <DataTable rows={explain} columns={['category_code', 'gross_qviews', 'invalid_qviews', 'held_qviews',
+                'released_qviews', 'completion_ratio', 'engagement_bonus_ratio', 'rpm_vnd', 'merit_vnd_exact']} />
+            </Section>
+            <p className="note">Earned on views = paid views (after removing fraud and holding views still under check) × (1 + engagement bonus) × rate per 1,000 views. Payout = earned on views + top-up + fraud correction.</p>
           </>
         )}
       </Drawer>

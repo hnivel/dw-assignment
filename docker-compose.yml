@@ -26,6 +26,19 @@ services:
       interval: 2s
       retries: 30
 
+  mysql:
+    image: mysql:8.0
+    environment:
+      # Local demo only: no password. Set MYSQL_ROOT_PASSWORD and MYSQL_PASSWORD for any shared environment.
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    command: ["--default-authentication-plugin=mysql_native_password", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    ports: ["13306:3306"]
+    volumes: [mysql-data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
+      interval: 2s
+      retries: 60
+
   be:
     build: {context: ., dockerfile: be/Dockerfile}
     environment:
@@ -35,10 +48,14 @@ services:
       PG_PORT: "5432"
       PG_USER: dss
       PG_DATABASE: dss
+      MYSQL_HOST: mysql
+      MYSQL_PORT: "3306"
+      MYSQL_USER: root
     ports: ["18000:8000"]
     depends_on:
       clickhouse: {condition: service_healthy}
       postgres: {condition: service_healthy}
+      mysql: {condition: service_healthy}
 
   fe:
     build: {context: fe}
@@ -48,3 +65,4 @@ services:
 volumes:
   clickhouse-data:
   postgres-data:
+  mysql-data:

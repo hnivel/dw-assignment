@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Audits arrive late: held at one payout, settled at the next</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #FAF9F5;
+      --color-ink:     #141413;
+      --color-muted:   #6B6A65;
+      --color-accent:  #C96442;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Timeline · As known at payout</p>
+    <h1>Audits arrive late: held at one payout, settled at the next</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="audit-timeline-title audit-timeline-desc">
+        <title id="audit-timeline-title">Audits arrive late: held at one payout, settled at the next</title>
+        <desc id="audit-timeline-desc">Two audit cases of creator CR000001: 900 views of 30 August have no audit at the August cut-off on 3 September, are held, and are released and paid at the September cut-off after the audit of 10 September; 2,000 views of 29 August paid in August at 14,520 VND per 1,000 are revised to 20% invalid on 20 September, giving an adjustment of minus 5,808 VND in September.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6B6A65"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#C96442"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3C6E8F"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#FAF9F5"/>
+<g transform="translate(0,-32)"><line x1="368" y1="92" x2="368" y2="560" stroke="rgba(20,20,19,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="376" y="100" fill="#141413" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em">τ AUGUST PAYOUT · 3 SEP 12:00 UTC</text>
+<line x1="1040" y1="92" x2="1040" y2="560" stroke="rgba(20,20,19,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="1032" y="100" fill="#141413" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500" letter-spacing="0.08em" text-anchor="end">τ SEPTEMBER PAYOUT · 1 OCT</text>
+<line x1="200" y1="560" x2="1160" y2="560" stroke="#141413" stroke-width="1"/>
+<line x1="200" y1="557" x2="200" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="224" y1="557" x2="224" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="248" y1="557" x2="248" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="272" y1="557" x2="272" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="296" y1="557" x2="296" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="320" y1="557" x2="320" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="344" y1="557" x2="344" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="368" y1="557" x2="368" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="392" y1="557" x2="392" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="416" y1="557" x2="416" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="440" y1="557" x2="440" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="464" y1="557" x2="464" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="488" y1="557" x2="488" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="512" y1="557" x2="512" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="536" y1="557" x2="536" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="560" y1="557" x2="560" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="584" y1="557" x2="584" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="608" y1="557" x2="608" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="632" y1="557" x2="632" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="656" y1="557" x2="656" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="680" y1="557" x2="680" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="704" y1="557" x2="704" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="728" y1="557" x2="728" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="752" y1="557" x2="752" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="776" y1="557" x2="776" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="800" y1="557" x2="800" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="824" y1="557" x2="824" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="848" y1="557" x2="848" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="872" y1="557" x2="872" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="896" y1="557" x2="896" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="920" y1="557" x2="920" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="944" y1="557" x2="944" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="968" y1="557" x2="968" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="992" y1="557" x2="992" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1016" y1="557" x2="1016" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1040" y1="557" x2="1040" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1064" y1="557" x2="1064" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1088" y1="557" x2="1088" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1112" y1="557" x2="1112" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1136" y1="557" x2="1136" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<line x1="1160" y1="557" x2="1160" y2="563" stroke="rgba(20,20,19,0.45)" stroke-width="0.8"/>
+<text x="200" y="580" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">27 AUG</text>
+<text x="320" y="580" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">1 SEP</text>
+<text x="536" y="580" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">10 SEP</text>
+<text x="776" y="580" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">20 SEP</text>
+<text x="1040" y="580" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">1 OCT</text>
+<text x="1160" y="580" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">6 OCT</text>
+<text x="200" y="600" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">ONE TICK PER DAY</text>
+<text x="40" y="140" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">CASE 1 · CR000001 · 900 EDU VIEWS HELD, THEN RELEASED</text>
+<line x1="200" y1="232" x2="1160" y2="232" stroke="rgba(20,20,19,0.25)" stroke-width="1"/>
+<text x="40" y="356" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">CASE 2 · CR000001 · 2,000 EDU VIEWS PAID, THEN ADJUSTED</text>
+<line x1="200" y1="448" x2="1160" y2="448" stroke="rgba(20,20,19,0.25)" stroke-width="1"/>
+<circle cx="272" cy="232" r="4" fill="#141413"/>
+<text x="262" y="202" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">30 Aug</text>
+<text x="262" y="218" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="end">900 qualified views</text>
+<circle cx="368" cy="232" r="4" fill="#141413"/>
+<text x="378" y="254" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">3 Sep · August snapshot</text>
+<text x="378" y="270" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">No audit yet: views held</text>
+<text x="378" y="286" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">ledger: HELD</text>
+<circle cx="536" cy="232" r="4" fill="#141413"/>
+<text x="546" y="202" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">10 Sep</text>
+<text x="546" y="218" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Audit recorded: OK, 0% invalid</text>
+<circle cx="1040" cy="232" r="6" fill="#C96442"/>
+<text x="1030" y="254" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">1 Oct · September snapshot</text>
+<text x="1030" y="270" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="end">900 views released and paid</text>
+<text x="1030" y="286" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">at September rates · ledger: RELEASED</text>
+<circle cx="248" cy="448" r="4" fill="#141413"/>
+<text x="238" y="418" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">29 Aug</text>
+<text x="238" y="434" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="end">2,000 qualified views</text>
+<circle cx="296" cy="448" r="4" fill="#141413"/>
+<text x="286" y="470" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">31 Aug</text>
+<text x="286" y="486" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="end">Audit OK, 0% invalid</text>
+<circle cx="368" cy="448" r="4" fill="#141413"/>
+<text x="378" y="402" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">3 Sep · August snapshot</text>
+<text x="378" y="418" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Paid at 14,520 VND per 1,000</text>
+<text x="378" y="434" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">12,100 EDU rate × 1.2 bonus</text>
+<circle cx="776" cy="448" r="4" fill="#141413"/>
+<text x="786" y="470" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">20 Sep</text>
+<text x="786" y="486" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Revision 2: SUSPICIOUS</text>
+<text x="786" y="502" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">20% invalid traffic</text>
+<circle cx="1040" cy="448" r="6" fill="#C96442"/>
+<text x="1030" y="402" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">1 Oct · September snapshot</text>
+<text x="1030" y="418" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="end">Adjustment a = −5,808 VND</text>
+<text x="1030" y="434" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">(2,000 × 0.8 − 2,000) / 1,000 × 14,520</text>
+<circle cx="1136" cy="448" r="4" fill="#141413"/>
+<text x="1146" y="470" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">5 Oct</text>
+<text x="1146" y="486" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">5,000 views</text>
+<text x="1146" y="502" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">late correction</text>
+<text x="1146" y="518" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">a unchanged</text></g>
+<line x1="40" y1="656" x2="1240" y2="656" stroke="rgba(20,20,19,0.1)" stroke-width="0.8"/>
+<text x="40" y="676" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+<circle cx="118" cy="673" r="4" fill="#141413"/>
+<text x="132" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Event</text>
+<circle cx="193.0" cy="673" r="6" fill="#C96442"/>
+<text x="207.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Outcome at the September payout</text>
+<line x1="409.4" y1="666" x2="409.4" y2="680" stroke="rgba(20,20,19,0.45)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="422.4" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Snapshot cut-off τ</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

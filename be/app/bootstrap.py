@@ -1,24 +1,29 @@
-"""Reset both databases, generate mock data and replay the approved history.
+"""Reset every database, seed the simulated world and replay the monthly cycle (Plan, Recommender, Pay) month by month.
 
     python -m app.bootstrap --creators 2000 --start 2026-01 --months 6 --history 5
+
+The first month has no plan (organic traffic). Each later replayed month: plan from the policy, approve, simulate the
+month with the plan, ETL, snapshot, payout runs, approve, Finance pays; a month whose plan is infeasible runs on
+organic traffic. The open months get a policy only.
 """
 import argparse
 from datetime import date
 
-from . import months
+from . import etl, months, world
 from .db import CH_DATABASE, SCHEMA_DIR, app_db, run_query, statements, warehouse
-from .exposure import baseline
-from .payout import create_runs
+from .exposure import baseline, create_plan, planned_impressions
+from .payout import create_runs, pay
 from .snapshot import create_snapshot
 from .workflow import change_status
 
 USERS = [
-    ("analyst", "Lan (DSS analyst)", "ANALYST"),
-    ("head", "Minh (Head of Creator Ecosystem)", "HEAD_OF_ECOSYSTEM"),
-    ("finance", "Hoa (Finance Controller)", "FINANCE_CONTROLLER"),
+    ("analyst", "Lan (Analyst)", "ANALYST"),
+    ("approver", "Minh (Approver)", "APPROVER"),
+    ("finance", "Hoa (Finance)", "FINANCE"),
 ]
 DEFAULT_POLICY = dict(fund_vnd=5_000_000_000, reserve_ratio=0.04, floor_ratio=0.9, min_videos=8, edu_multiplier=1.2,
-                      rpm_min_vnd=5_000, bonus_max_ratio=0.2, cr_low_ratio=0.3, cr_high_ratio=0.7, topup_tolerance=0.01)
+                      rpm_min_vnd=5_000, bonus_max_ratio=0.2, cr_low_ratio=0.3, cr_high_ratio=0.7, topup_tolerance=0.01,
+                      psi=0.8, s_new=0.10)
 
 
 def reset_schemas() -> None:
@@ -39,24 +44,46 @@ def create_policy(month_key: int, user_id: str = "analyst", **overrides) -> tupl
     values = DEFAULT_POLICY | overrides
     policy_id = f"POL-{month_key}"
     with app_db() as conn:
-        version = conn.execute("SELECT coalesce(max(version), 0) + 1 AS v FROM payout_policy WHERE policy_id = %s",
+        version = conn.execute("SELECT coalesce(max(version), 0) + 1 AS v FROM policy WHERE policy_id = %s",
                                (policy_id,)).fetchone()["v"]
         columns = ", ".join(values)
-        conn.execute(f"INSERT INTO payout_policy (policy_id, version, month_key, name, {columns}, created_by) "
+        conn.execute(f"INSERT INTO policy (policy_id, version, month_key, name, {columns}, created_by) "
                      f"VALUES (%s, %s, %s, %s, {', '.join(['%s'] * len(values))}, %s)",
                      (policy_id, version, month_key, f"Policy {month_key} v{version}", *values.values(), user_id))
     return policy_id, version
 
 
-def replay_month(month_key: int) -> str:
+def approve_plan(month_key: int, policy: tuple[str, int]) -> dict:
+    """An infeasible plan stays a draft and the month runs on organic traffic."""
+    plan = create_plan(month_key, *policy, "analyst")
+    if plan["solver_status"] != "OPTIMAL":
+        return plan
+    change_status("EXPOSURE_PLAN", plan["plan_id"], "submit", "analyst")
+    change_status("EXPOSURE_PLAN", plan["plan_id"], "approve", "approver", "Replayed history")
+    return plan
+
+
+def pay_month(month_key: int, policy: tuple[str, int]) -> tuple[dict, list[str]]:
+    etl.run(months.default_tau(month_key))
     snapshot = create_snapshot(month_key, "analyst")
-    policy_id, version = create_policy(month_key)
-    run_ids = create_runs(snapshot["snapshot_id"], policy_id, version, "analyst")
-    dss_run = run_ids[0]
-    change_status("PAYOUT_RUN", dss_run, "submit", "analyst")
-    change_status("PAYOUT_RUN", dss_run, "approve", "head", "Replayed history")
-    run_query(warehouse(), "finance_sim", {"run_id": dss_run})
-    return dss_run
+    run_ids = create_runs(snapshot["snapshot_id"], *policy, "analyst")
+    change_status("PAYOUT_RUN", run_ids[0], "submit", "analyst")
+    change_status("PAYOUT_RUN", run_ids[0], "approve", "approver", "Replayed history")
+    pay(run_ids[0], "finance")
+    return snapshot, run_ids
+
+
+def report(month_key: int, snapshot: dict, run_ids: list[str], simulated: dict, plan: dict | None) -> None:
+    kpis = {(r["run_id"], r["kpi_name"]): r["value"] for r in run_query(warehouse(), "Q5", {"run_ids": run_ids})[0]}
+    impressions = simulated["impressions"]
+    new_share = impressions["NEW"] / sum(impressions.values())
+    line = [f"{month_key}: gate {'PASS' if snapshot['dq_passed'] else 'FAIL'}", f"NEW share {new_share:.1%}"]
+    if plan:
+        line.append(f"plan {plan['solver_status']} s_new_max {plan['s_new_max']:.1%}")
+    for run_id, name in zip(run_ids, ("DSS", "B2", "B1")):
+        line.append(f"{name} budget {kpis.get((run_id, 'budget_accuracy'), 0):.2%} "
+                    f"below floor {kpis.get((run_id, 'floor_violations'), 0):.0f}")
+    print(" | ".join(line), flush=True)
 
 
 def main() -> None:
@@ -64,25 +91,33 @@ def main() -> None:
     parser.add_argument("--creators", type=int, default=2000)
     parser.add_argument("--start", default="2026-01", help="first month, YYYY-MM")
     parser.add_argument("--months", type=int, default=6)
-    parser.add_argument("--history", type=int, default=5, help="months replayed and approved; the rest stay open")
+    parser.add_argument("--history", type=int, default=5, help="months replayed, approved and paid; the rest stay open")
     args = parser.parse_args()
     start = date.fromisoformat(f"{args.start}-01")
 
-    print("Resetting schemas")
+    print("Resetting schemas and seeding the world", flush=True)
     reset_schemas()
-    print(f"Generating {args.creators} creators x {args.months} months")
-    run_query(warehouse(), "generate", {"creators": args.creators, "start": start, "months": args.months})
+    world.seed(args.creators, start, args.months)
 
     month_keys = []
     current = start
     for _ in range(args.months):
         month_keys.append(current.year * 100 + current.month)
         current = months.next_start(current)
-    for month_key in month_keys[:args.history]:
-        print(f"Replaying {month_key}: approved {replay_month(month_key)}")
-        baseline(months.following(month_key), tenure_days=90, psi=0.8)
+    for k, month_key in enumerate(month_keys[:args.history]):
+        policy = create_policy(month_key)
+        plan = approve_plan(month_key, policy) if k else None
+        simulated = world.simulate_month(month_key, planned_impressions(month_key))
+        snapshot, run_ids = pay_month(month_key, policy)
+        report(month_key, snapshot, run_ids, simulated, plan)
     for month_key in month_keys[args.history:]:
         create_policy(month_key)
+    if args.history and args.history < len(month_keys):
+        open_month = month_keys[args.history]
+        base = baseline(open_month, DEFAULT_POLICY["psi"])
+        last = {r["segment_code"]: float(r["last_impressions_m"]) for r in base}
+        print(f"{open_month} baseline: NEW share {last['NEW'] / sum(last.values()):.1%}, "
+              f"T {base[0]['total_impressions_m']:.1f}M, s_new_max {base[0]['s_new_max']:.1%}")
     print("Done. Open months:", month_keys[args.history:])
 
 

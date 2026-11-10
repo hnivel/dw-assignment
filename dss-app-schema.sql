@@ -4,7 +4,7 @@
 CREATE TABLE app_user (
     user_id       TEXT PRIMARY KEY,
     display_name  TEXT NOT NULL,
-    role          TEXT NOT NULL CHECK (role IN ('ANALYST', 'HEAD_OF_ECOSYSTEM', 'FINANCE_CONTROLLER'))
+    role          TEXT NOT NULL CHECK (role IN ('ANALYST', 'APPROVER', 'FINANCE'))
 );
 
 CREATE TABLE input_snapshot (
@@ -17,22 +17,24 @@ CREATE TABLE input_snapshot (
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-CREATE TABLE payout_policy (                          -- immutable versions
+CREATE TABLE policy (                                 -- Pay and Plan settings; immutable versions
     policy_id           TEXT NOT NULL,
     version             INT  NOT NULL,
     month_key           INT  NOT NULL,
     name                TEXT NOT NULL DEFAULT '',
-    fund_vnd            NUMERIC(18,0) NOT NULL CHECK (fund_vnd > 0),                    -- B
+    fund_vnd            NUMERIC(18,0) NOT NULL CHECK (fund_vnd > 0),                    -- fund
     reserve_ratio       NUMERIC(9,6)  NOT NULL CHECK (reserve_ratio BETWEEN 0 AND 1),   -- rho
-    distributable_vnd   NUMERIC(18,0) GENERATED ALWAYS AS (ROUND(fund_vnd * (1 - reserve_ratio))) STORED,
-    floor_ratio         NUMERIC(9,6)  NOT NULL CHECK (floor_ratio BETWEEN 0 AND 1),     -- phi
+    distributable_vnd   NUMERIC(18,0) GENERATED ALWAYS AS (ROUND(fund_vnd * (1 - reserve_ratio))) STORED,  -- B
+    floor_ratio         NUMERIC(9,6)  NOT NULL CHECK (floor_ratio BETWEEN 0 AND 1),     -- F_i = floor_ratio x last pay
     min_videos          INT           NOT NULL CHECK (min_videos >= 0),                 -- n_min
-    edu_multiplier      NUMERIC(9,6)  NOT NULL CHECK (edu_multiplier >= 0),             -- mu
+    edu_multiplier      NUMERIC(9,6)  NOT NULL CHECK (edu_multiplier >= 0),             -- r_EDU >= mu r_GEN
     rpm_min_vnd         NUMERIC(18,4) NOT NULL CHECK (rpm_min_vnd >= 0),                -- r_min
     bonus_max_ratio     NUMERIC(9,6)  NOT NULL CHECK (bonus_max_ratio BETWEEN 0 AND 1), -- beta_max
     cr_low_ratio        NUMERIC(9,6)  NOT NULL,                                         -- CR_0
     cr_high_ratio       NUMERIC(9,6)  NOT NULL,                                         -- CR_1
-    topup_tolerance     NUMERIC(9,6)  NOT NULL DEFAULT 0.01,                            -- epsilon
+    topup_tolerance     NUMERIC(9,6)  NOT NULL DEFAULT 0.01 CHECK (topup_tolerance BETWEEN 0 AND 1),  -- epsilon
+    psi                 NUMERIC(9,6)  NOT NULL CHECK (psi BETWEEN 0 AND 1),             -- lower band x_s >= psi L_s
+    s_new               NUMERIC(9,6)  NOT NULL CHECK (s_new BETWEEN 0 AND 1),           -- minimum NEW share
     created_by          TEXT NOT NULL REFERENCES app_user,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (policy_id, version),
@@ -49,31 +51,36 @@ CREATE TABLE payout_run (
     solver_status           TEXT NOT NULL CHECK (solver_status IN ('OPTIMAL', 'INFEASIBLE', 'NOT_APPLICABLE')),
     stage1_topup_vnd        NUMERIC(24,6),
     stage2_max_rpm_change   NUMERIC(9,6),
+    adjustment_total_vnd    NUMERIC(18,0),            -- sum of a_i inside the budget
     solve_time_ms           INT,
     status                  TEXT NOT NULL DEFAULT 'DRAFT'
-                            CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED')),
+                            CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID')),
     created_by              TEXT NOT NULL REFERENCES app_user,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     decided_by              TEXT REFERENCES app_user,
     decided_at              TIMESTAMPTZ,
-    FOREIGN KEY (policy_id, policy_version) REFERENCES payout_policy,
-    CHECK (decided_by IS NULL OR decided_by <> created_by)
+    paid_by                 TEXT REFERENCES app_user,
+    paid_at                 TIMESTAMPTZ,
+    FOREIGN KEY (policy_id, policy_version) REFERENCES policy,
+    CHECK (decided_by IS NULL OR decided_by <> created_by),
+    CHECK ((status = 'PAID') = (paid_by IS NOT NULL))
 );
-CREATE UNIQUE INDEX one_approved_payout_run_per_month ON payout_run (month_key) WHERE status = 'APPROVED';
+CREATE UNIQUE INDEX one_approved_payout_run_per_month ON payout_run (month_key) WHERE status IN ('APPROVED', 'PAID');
 
 CREATE TABLE exposure_plan (
     plan_id                 TEXT PRIMARY KEY,         -- EXP-202609-02
     month_key               INT  NOT NULL,
     baseline_month_key      INT  NOT NULL,
+    policy_id               TEXT NOT NULL,
+    policy_version          INT  NOT NULL,
     s_new                   NUMERIC(9,6) NOT NULL CHECK (s_new BETWEEN 0 AND 1),
-    tenure_threshold_days   INT  NOT NULL CHECK (tenure_threshold_days > 0),
     psi                     NUMERIC(9,6) NOT NULL CHECK (psi BETWEEN 0 AND 1),
-    lambda_max              NUMERIC(9,6) NOT NULL CHECK (lambda_max >= 1),
-    total_impressions_k     NUMERIC(18,3),
+    total_impressions_m     NUMERIC(18,6) NOT NULL CHECK (total_impressions_m > 0),   -- T
     s_new_max               NUMERIC(9,6),
-    distributable_vnd       NUMERIC(18,0) NOT NULL,
+    distributable_vnd       NUMERIC(18,0) NOT NULL,   -- B
     solver_status           TEXT NOT NULL CHECK (solver_status IN ('OPTIMAL', 'INFEASIBLE')),
-    objective_watch_hours   NUMERIC(18,3),
+    watch_time_s            NUMERIC(24,3),            -- sum of w_s x_s
+    forecast_topup_vnd      NUMERIC(18,0),
     solve_time_ms           INT,
     status                  TEXT NOT NULL DEFAULT 'DRAFT'
                             CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED')),
@@ -81,6 +88,7 @@ CREATE TABLE exposure_plan (
     created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
     decided_by              TEXT REFERENCES app_user,
     decided_at              TIMESTAMPTZ,
+    FOREIGN KEY (policy_id, policy_version) REFERENCES policy,
     CHECK (decided_by IS NULL OR decided_by <> created_by)
 );
 CREATE UNIQUE INDEX one_approved_exposure_plan_per_month ON exposure_plan (month_key) WHERE status = 'APPROVED';

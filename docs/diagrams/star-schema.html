@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>The star around fact_creator_category_daily</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #FAF9F5;
+      --color-ink:     #141413;
+      --color-muted:   #6B6A65;
+      --color-accent:  #C96442;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">ER / data model · Warehouse core</p>
+    <h1>The star around fact_creator_category_daily</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="star-schema-title star-schema-desc">
+        <title id="star-schema-title">The star around fact_creator_category_daily</title>
+        <desc id="star-schema-desc">Star schema of the warehouse core: the daily fact at creator version, category and day joins dim_creator (SCD Type 2), dim_category and dim_date, and the restricted dim_creator_pii holds personal data by creator_id.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6B6A65"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#C96442"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3C6E8F"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#FAF9F5"/>
+<line x1="568" y1="252" x2="648" y2="252" stroke="#6B6A65" stroke-width="1"/>
+<path d="M 936,216 L 972,216 Q 980,216 980,208 L 980,160 Q 980,152 988,152 L 1024,152" fill="none" stroke="#6B6A65" stroke-width="1"/>
+<path d="M 936,312 L 972,312 Q 980,312 980,320 L 980,414 Q 980,422 988,422 L 1024,422" fill="none" stroke="#6B6A65" stroke-width="1"/>
+<line x1="232" y1="252" x2="336" y2="252" stroke="#C96442" stroke-width="1" stroke-dasharray="5,4"/>
+<text x="636" y="246" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="end">N</text>
+<text x="580" y="246" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">1</text>
+<text x="948" y="210" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">N</text>
+<text x="1012" y="146" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="end">1</text>
+<text x="948" y="306" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">N</text>
+<text x="1012" y="416" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="end">1</text>
+<text x="324" y="266" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="end">N</text>
+<text x="244" y="266" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em">1</text>
+<rect x="244" y="232" width="80" height="12" rx="2" fill="#FAF9F5"/><text x="284" y="241" fill="#C96442" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">BY CREATOR_ID</text>
+<rect x="648" y="128" width="288" height="240" rx="6" fill="#FAF9F5"/>
+<rect x="648" y="128" width="288" height="240" rx="6" fill="rgba(201,100,66,0.08)" stroke="#C96442" stroke-width="1"/>
+<rect x="658" y="136" width="32" height="12" rx="2" fill="none" stroke="#C96442" stroke-opacity="0.5" stroke-width="0.8"/><text x="674.0" y="145" fill="#C96442" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">FACT</text>
+<text x="660" y="164" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">fact_creator_category_daily</text>
+<text x="660" y="178" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">1 row = creator version × category × day</text>
+<line x1="648" y1="188" x2="936" y2="188" stroke="#C96442" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="660" y="206" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">→</text>
+<text x="674" y="206" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">creator_key</text>
+<text x="924" y="206" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">UInt64</text>
+<text x="660" y="221" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">→</text>
+<text x="674" y="221" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">category_id</text>
+<text x="924" y="221" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">String</text>
+<text x="660" y="236" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">→</text>
+<text x="674" y="236" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">date</text>
+<text x="924" y="236" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">Date</text>
+<text x="660" y="251" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="674" y="251" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">views</text>
+<text x="924" y="251" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">UInt64</text>
+<text x="660" y="266" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="674" y="266" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">qualified_views</text>
+<text x="924" y="266" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">UInt64</text>
+<text x="660" y="281" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="674" y="281" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">watch_time</text>
+<text x="924" y="281" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">ms</text>
+<text x="660" y="296" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="674" y="296" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">impressions</text>
+<text x="924" y="296" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">UInt64</text>
+<text x="660" y="311" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="674" y="311" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">likes</text>
+<text x="924" y="311" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">UInt64</text>
+<text x="660" y="326" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="674" y="326" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">shares</text>
+<text x="924" y="326" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">UInt64</text>
+<text x="660" y="341" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">+</text>
+<text x="674" y="341" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">clicks, comments, completion_sum,</text>
+<text x="660" y="356" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="686" y="356" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">videos_with_views</text>
+<rect x="336" y="144" width="232" height="208" rx="6" fill="#FAF9F5"/>
+<rect x="336" y="144" width="232" height="208" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="346" y="152" width="28" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="360.0" y="161" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">DIM</text>
+<text x="348" y="180" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">dim_creator</text>
+<text x="348" y="194" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">SCD Type 2: one row per version</text>
+<line x1="336" y1="204" x2="568" y2="204" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="348" y="222" fill="#C96442" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">#</text>
+<text x="362" y="222" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">creator_key</text>
+<text x="556" y="222" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">surrogate</text>
+<text x="348" y="237" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="362" y="237" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">creator_id</text>
+<text x="556" y="237" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">CR000123</text>
+<text x="348" y="252" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="362" y="252" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">tier</text>
+<text x="556" y="252" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">T1, T2, T3</text>
+<text x="348" y="267" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="362" y="267" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">segment</text>
+<text x="556" y="267" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">NEW, then tier</text>
+<text x="348" y="282" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="362" y="282" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">valid_from</text>
+<text x="556" y="282" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">Date</text>
+<text x="348" y="297" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="362" y="297" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">valid_to</text>
+<text x="556" y="297" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">exclusive</text>
+<text x="348" y="312" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="362" y="312" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">is_current</text>
+<text x="556" y="312" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">Bool</text>
+<text x="348" y="327" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">+</text>
+<text x="362" y="327" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">contract, province, payout</text>
+<text x="348" y="342" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="374" y="342" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">method and more</text>
+<rect x="40" y="184" width="192" height="132" rx="6" fill="#FAF9F5"/>
+<rect x="40" y="184" width="192" height="132" rx="6" fill="rgba(201,100,66,0.05)" stroke="rgba(201,100,66,0.6)" stroke-width="1" stroke-dasharray="4,4"/>
+<rect x="50" y="192" width="60" height="12" rx="2" fill="none" stroke="#C96442" stroke-opacity="0.5" stroke-width="0.8"/><text x="80.0" y="201" fill="#C96442" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">RESTRICTED</text>
+<text x="52" y="220" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">dim_creator_pii</text>
+<text x="52" y="234" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">personal data</text>
+<line x1="40" y1="244" x2="232" y2="244" stroke="rgba(201,100,66,0.6)" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="52" y="262" fill="#C96442" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">#</text>
+<text x="66" y="262" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">creator_id</text>
+<text x="220" y="262" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">String</text>
+<text x="52" y="277" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="66" y="277" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">display_name</text>
+<text x="52" y="292" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="66" y="292" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">gender</text>
+<text x="52" y="307" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="66" y="307" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">birth_year</text>
+<rect x="1024" y="88" width="216" height="132" rx="6" fill="#FAF9F5"/>
+<rect x="1024" y="88" width="216" height="132" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="1034" y="96" width="28" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="1048.0" y="105" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">DIM</text>
+<text x="1036" y="124" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">dim_category</text>
+<text x="1036" y="138" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">5 categories</text>
+<line x1="1024" y1="148" x2="1240" y2="148" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="1036" y="166" fill="#C96442" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">#</text>
+<text x="1050" y="166" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">category_id</text>
+<text x="1228" y="166" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">EDU ... GENERAL</text>
+<text x="1036" y="181" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="181" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">name</text>
+<text x="1036" y="196" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="196" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">is_strategic</text>
+<text x="1228" y="196" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">EDU</text>
+<text x="1036" y="211" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="211" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">is_fallback</text>
+<text x="1228" y="211" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">GENERAL</text>
+<rect x="1024" y="352" width="216" height="148" rx="6" fill="#FAF9F5"/>
+<rect x="1024" y="352" width="216" height="148" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="1034" y="360" width="28" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="1048.0" y="369" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">DIM</text>
+<text x="1036" y="388" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">dim_date</text>
+<text x="1036" y="402" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">one row per day</text>
+<line x1="1024" y1="412" x2="1240" y2="412" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="1036" y="430" fill="#C96442" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">#</text>
+<text x="1050" y="430" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">date</text>
+<text x="1228" y="430" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">Date</text>
+<text x="1036" y="445" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="445" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">month</text>
+<text x="1228" y="445" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">yyyymm</text>
+<text x="1036" y="460" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="460" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">is_holiday</text>
+<text x="1036" y="475" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="475" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">is_tet_period</text>
+<text x="1036" y="490" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="1050" y="490" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">season_index</text>
+<text x="336" y="448" fill="#141413" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">Each fact row points to the creator version valid on its day,</text>
+<text x="336" y="464" fill="#141413" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">resolved at load time with an ASOF join.</text>
+<path d="M 600,432 L 608,260" fill="none" stroke="rgba(20,20,19,0.4)" stroke-width="1" stroke-dasharray="4,3"/>
+<circle cx="608" cy="252" r="2" fill="#141413"/>
+<line x1="40" y1="656" x2="1240" y2="656" stroke="rgba(20,20,19,0.1)" stroke-width="0.8"/>
+<text x="40" y="676" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="112" y="668" width="14" height="10" rx="2" fill="rgba(201,100,66,0.08)" stroke="#C96442" stroke-width="1"/>
+<text x="132" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Fact table</text>
+<rect x="214.0" y="668" width="14" height="10" rx="2" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<text x="234.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Dimension</text>
+<rect x="310.6" y="668" width="14" height="10" rx="2" fill="rgba(201,100,66,0.05)" stroke="rgba(201,100,66,0.6)" stroke-width="1" stroke-dasharray="4,4"/>
+<text x="330.6" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Restricted dimension</text>
+<line x1="466.6" y1="673" x2="492.6" y2="673" stroke="#6B6A65" stroke-width="1.2"/>
+<text x="500.6" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">N to 1 by key</text>
+<line x1="598.8000000000001" y1="673" x2="624.8000000000001" y2="673" stroke="#C96442" stroke-width="1.2" stroke-dasharray="5,4"/>
+<text x="632.8000000000001" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Link by creator_id</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

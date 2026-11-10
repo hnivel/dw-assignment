@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Six sources, three subsystems, three decision makers</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #FAF9F5;
+      --color-ink:     #141413;
+      --color-muted:   #6B6A65;
+      --color-accent:  #C96442;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Creator Resource Allocation DSS</p>
+    <h1>Six sources, three subsystems, three decision makers</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="architecture-title architecture-desc">
+        <title id="architecture-title">Six sources, three subsystems, three decision makers</title>
+        <desc id="architecture-desc">Architecture of the DSS: six PostgreSQL and MySQL source databases feed the ClickHouse data management subsystem, whose marts feed the model management subsystem; the user interface serves the Analyst, Approver and Finance, and payslips are written back to the Finance source.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6B6A65"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#C96442"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3C6E8F"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#FAF9F5"/>
+<g transform="translate(0,-48)"><rect x="40" y="152" width="296" height="296" rx="8" fill="rgba(20,20,19,0.02)" stroke="rgba(20,20,19,0.12)" stroke-width="0.8"/><rect x="52" y="156" width="120" height="12" rx="2" fill="#FAF9F5"/><text x="112.0" y="165" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em" text-anchor="middle">SIX SOURCE DATABASES</text>
+<rect x="392" y="168" width="736" height="224" rx="8" fill="rgba(20,20,19,0.02)" stroke="rgba(20,20,19,0.12)" stroke-width="0.8"/><rect x="404" y="172" width="136" height="12" rx="2" fill="#FAF9F5"/><text x="472.0" y="181" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em" text-anchor="middle">DECISION SUPPORT SYSTEM</text>
+<path d="M 320,234 L 356,234 Q 364,234 364,242 L 364,248 Q 364,256 372,256 L 408,256" fill="none" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 320,374 L 356,374 Q 364,374 364,366 L 364,312 Q 364,304 372,304 L 408,304" fill="none" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="624" y1="256" x2="696" y2="256" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="696" y1="304" x2="624" y2="304" stroke="#6B6A65" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<line x1="984" y1="280" x2="912" y2="280" stroke="#3C6E8F" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<line x1="1112" y1="232" x2="1160" y2="232" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="1112" y1="280" x2="1160" y2="280" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="1112" y1="328" x2="1160" y2="328" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<path d="M 836,360 L 836,480 Q 836,488 828,488 L 196,488 Q 188,488 188,480 L 188,424" fill="none" stroke="#6B6A65" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<line x1="120" y1="556" x2="120" y2="448" stroke="#6B6A65" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<rect x="642" y="236" width="36" height="12" rx="2" fill="#FAF9F5"/><text x="660" y="245" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">MARTS</text>
+<rect x="636" y="284" width="48" height="12" rx="2" fill="#FAF9F5"/><text x="660" y="293" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">RESULTS</text>
+<rect x="922" y="260" width="52" height="12" rx="2" fill="#FAF9F5"/><text x="948" y="269" fill="#3C6E8F" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">HTTP API</text>
+<rect x="476" y="468" width="88" height="12" rx="2" fill="#FAF9F5"/><text x="520" y="477" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">PAYSLIPS TO S5</text>
+<rect x="128" y="514" width="88" height="12" rx="2" fill="#FAF9F5"/><text x="172.0" y="523" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">WRITES MONTHLY</text>
+<rect x="56" y="184" width="264" height="100" rx="6" fill="#FAF9F5"/>
+<rect x="56" y="184" width="264" height="100" rx="6" fill="rgba(20,20,19,0.03)" stroke="rgba(20,20,19,0.3)" stroke-width="1"/>
+<rect x="66" y="192" width="60" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="96.0" y="201" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">POSTGRESQL</text>
+<text x="68" y="222" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">PostgreSQL sources</text>
+<text x="68" y="239" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">S1  Video Analytics</text>
+<text x="68" y="253" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">S3  Trust &amp; Safety</text>
+<text x="68" y="267" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">S6  Reference</text>
+<rect x="56" y="324" width="264" height="100" rx="6" fill="#FAF9F5"/>
+<rect x="56" y="324" width="264" height="100" rx="6" fill="rgba(20,20,19,0.03)" stroke="rgba(20,20,19,0.3)" stroke-width="1"/>
+<rect x="66" y="332" width="36" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="84.0" y="341" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">MYSQL</text>
+<text x="68" y="362" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">MySQL sources</text>
+<text x="68" y="379" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">S2  Content Distribution</text>
+<text x="68" y="393" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">S4  Creator CRM</text>
+<text x="68" y="407" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">S5  Finance</text>
+<rect x="408" y="200" width="216" height="160" rx="6" fill="#FAF9F5"/>
+<rect x="408" y="200" width="216" height="160" rx="6" fill="rgba(201,100,66,0.08)" stroke="#C96442" stroke-width="1"/>
+<rect x="418" y="208" width="56" height="12" rx="2" fill="none" stroke="#C96442" stroke-opacity="0.5" stroke-width="0.8"/><text x="446.0" y="217" fill="#C96442" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">SUBSYSTEM</text>
+<text x="420" y="238" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Data management</text>
+<text x="420" y="255" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">ClickHouse warehouse dw</text>
+<text x="420" y="269" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="420" y="283" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">raw, stg, core, mart</text>
+<text x="420" y="297" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">ETL as of the cut-off τ</text>
+<text x="420" y="311" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">monthly snapshot</text>
+<text x="420" y="325" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Q9 quality gate (six checks)</text>
+<rect x="696" y="200" width="216" height="160" rx="6" fill="#FAF9F5"/>
+<rect x="696" y="200" width="216" height="160" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="706" y="208" width="56" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="734.0" y="217" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">SUBSYSTEM</text>
+<text x="708" y="238" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Model management</text>
+<text x="708" y="255" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">Pay LP, Plan LP</text>
+<text x="708" y="269" fill="#141413" font-size="10.5" font-family="Geist, system-ui, sans-serif">Baselines B1, B2</text>
+<text x="708" y="283" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="708" y="297" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">PostgreSQL dss:</text>
+<text x="708" y="311" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">policies, runs, plans,</text>
+<text x="708" y="325" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">approvals, decision_log</text>
+<rect x="984" y="200" width="128" height="160" rx="6" fill="#FAF9F5"/>
+<rect x="984" y="200" width="128" height="160" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="994" y="208" width="56" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="1022.0" y="217" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">SUBSYSTEM</text>
+<text x="996" y="238" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">User interface</text>
+<text x="996" y="255" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">React, Ant Design</text>
+<text x="996" y="269" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">nginx :18080</text>
+<text x="996" y="283" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="996" y="297" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">FastAPI :18000</text>
+<rect x="1160" y="212" width="80" height="40" rx="6" fill="#FAF9F5"/>
+<rect x="1160" y="212" width="80" height="40" rx="6" fill="rgba(107,106,101,0.10)" stroke="#6B6A65" stroke-width="1"/>
+<text x="1200.0" y="229.5" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">Analyst</text>
+<text x="1200.0" y="244.5" fill="#6B6A65" font-size="10.5" font-family="Geist, system-ui, sans-serif" text-anchor="middle">Lan</text>
+<rect x="1160" y="260" width="80" height="40" rx="6" fill="#FAF9F5"/>
+<rect x="1160" y="260" width="80" height="40" rx="6" fill="rgba(107,106,101,0.10)" stroke="#6B6A65" stroke-width="1"/>
+<text x="1200.0" y="277.5" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">Approver</text>
+<text x="1200.0" y="292.5" fill="#6B6A65" font-size="10.5" font-family="Geist, system-ui, sans-serif" text-anchor="middle">Minh</text>
+<rect x="1160" y="308" width="80" height="40" rx="6" fill="#FAF9F5"/>
+<rect x="1160" y="308" width="80" height="40" rx="6" fill="rgba(107,106,101,0.10)" stroke="#6B6A65" stroke-width="1"/>
+<text x="1200.0" y="325.5" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600" text-anchor="middle">Finance</text>
+<text x="1200.0" y="340.5" fill="#6B6A65" font-size="10.5" font-family="Geist, system-ui, sans-serif" text-anchor="middle">Hoa</text>
+<rect x="56" y="556" width="264" height="64" rx="6" fill="#FAF9F5"/>
+<rect x="56" y="556" width="264" height="64" rx="6" fill="rgba(20,20,19,0.02)" stroke="rgba(20,20,19,0.35)" stroke-width="1" stroke-dasharray="4,3"/>
+<rect x="66" y="564" width="56" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="94.0" y="573" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">DEMO ONLY</text>
+<text x="68" y="594" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">World simulator</text>
+<text x="68" y="611" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">world.py, one month per run</text></g>
+<line x1="40" y1="656" x2="1240" y2="656" stroke="rgba(20,20,19,0.1)" stroke-width="0.8"/>
+<text x="40" y="676" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="112" y="668" width="14" height="10" rx="2" fill="rgba(201,100,66,0.08)" stroke="#C96442" stroke-width="1"/>
+<text x="132" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Focal subsystem</text>
+<rect x="241.0" y="668" width="14" height="10" rx="2" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<text x="261.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Subsystem or service</text>
+<rect x="397.0" y="668" width="14" height="10" rx="2" fill="rgba(20,20,19,0.03)" stroke="rgba(20,20,19,0.3)" stroke-width="1"/>
+<text x="417.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Source database</text>
+<rect x="526.0" y="668" width="14" height="10" rx="2" fill="rgba(107,106,101,0.10)" stroke="#6B6A65" stroke-width="1"/>
+<text x="546.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Decision maker</text>
+<rect x="649.6" y="668" width="14" height="10" rx="2" fill="rgba(20,20,19,0.02)" stroke="rgba(20,20,19,0.35)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="669.6" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Demonstration only</text>
+<line x1="794.8" y1="673" x2="820.8" y2="673" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="828.8" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Data flow</text>
+<line x1="905.4" y1="673" x2="931.4" y2="673" stroke="#3C6E8F" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+<text x="939.4" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">HTTP API call</text>
+<line x1="1037.6" y1="673" x2="1063.6" y2="673" stroke="#6B6A65" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+<text x="1071.6" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Write-back</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -7,11 +7,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import months
+from . import etl, months, world
 from .bootstrap import create_policy
-from .db import app_db, run_query, warehouse
-from .exposure import PlanError, baseline, create_plan, plans, review
-from .payout import RunError, create_runs
+from .db import app_db, rows, run_query, source_mysql, warehouse
+from .exposure import (PlanError, baseline, create_plan, goal_seek_psi, goal_seek_s_new, planned_impressions, plans,
+                       review, what_if)
+from .payout import RunError, create_runs, pay, rerun
 from .snapshot import approved_run_id, create_snapshot
 from .workflow import WorkflowError, change_status
 
@@ -26,10 +27,16 @@ def current_user(x_user: str = Header(...)) -> dict:
     return user
 
 
-def require_analyst(user: dict = Depends(current_user)) -> dict:
-    if user["role"] != "ANALYST":
-        raise HTTPException(403, "Only analysts prepare snapshots, runs and plans")
-    return user
+def require_role(role: str):
+    def check(user: dict = Depends(current_user)) -> dict:
+        if user["role"] != role:
+            raise HTTPException(403, f"Only the {role.lower()} can do this")
+        return user
+    return check
+
+
+require_analyst = require_role("ANALYST")
+require_finance = require_role("FINANCE")
 
 
 @app.get("/api/users")
@@ -38,25 +45,83 @@ def users():
         return conn.execute("SELECT * FROM app_user ORDER BY user_id").fetchall()
 
 
+def _planned_months() -> list[int]:
+    with source_mysql("finance") as conn, conn.cursor() as cur:
+        cur.execute("SELECT period FROM fund_budget ORDER BY period")
+        return [int(period.replace("-", "")) for (period,) in cur.fetchall()]
+
+
+def _simulated(month_key: int) -> bool:
+    start, end = months.bounds(month_key)
+    with source_mysql("content_distribution") as conn, conn.cursor() as cur:
+        cur.execute("SELECT 1 FROM impression_daily WHERE statDate BETWEEN %s AND %s LIMIT 1", (start, end))
+        return cur.fetchone() is not None
+
+
+def _batch_prefix(month_key: int) -> str:
+    return f"ETL-{months.default_tau(month_key):%Y%m%d%H%M}-"
+
+
+def _loaded(month_key: int) -> bool:
+    return warehouse().query("SELECT count() FROM etl_batch_count WHERE startsWith(batch_id, {p:String})",
+                             parameters={"p": _batch_prefix(month_key)}).result_rows[0][0] > 0
+
+
 @app.get("/api/months")
 def month_list():
-    keys = [r[0] for r in warehouse().query("SELECT month_key FROM dim_month FINAL ORDER BY month_key").result_rows]
     with app_db() as conn:
-        approved = {r["month_key"] for r in conn.execute("SELECT month_key FROM payout_run WHERE status = 'APPROVED'")}
-    return [{"month_key": k, "payout_approved": k in approved} for k in keys]
+        plan_approved = {r["month_key"] for r in conn.execute("SELECT month_key FROM exposure_plan WHERE status = 'APPROVED'")}
+        snapshots = {r["month_key"] for r in conn.execute("SELECT month_key FROM input_snapshot")}
+        runs = {r["month_key"]: r["status"] for r in conn.execute(
+            "SELECT month_key, status FROM payout_run WHERE status IN ('APPROVED', 'PAID')")}
+    return [{"month_key": k, "plan_approved": k in plan_approved, "simulated": _simulated(k), "loaded": _loaded(k),
+             "snapshot": k in snapshots, "payout_approved": k in runs, "paid": runs.get(k) == "PAID"}
+            for k in _planned_months()]
 
 
-@app.get("/api/months/{month_key}")
+@app.get("/api/months/{month_key}/overview")
 def month_overview(month_key: int):
     with app_db() as conn:
         return {
             "snapshots": conn.execute("SELECT * FROM input_snapshot WHERE month_key = %s ORDER BY snapshot_id", (month_key,)).fetchall(),
-            "policies": conn.execute("SELECT * FROM payout_policy WHERE month_key = %s ORDER BY policy_id, version", (month_key,)).fetchall(),
+            "policies": conn.execute("SELECT * FROM policy WHERE month_key = %s ORDER BY policy_id, version", (month_key,)).fetchall(),
             "runs": conn.execute("SELECT * FROM payout_run WHERE month_key = %s ORDER BY run_id", (month_key,)).fetchall(),
+            "plans": conn.execute("SELECT * FROM exposure_plan WHERE month_key = %s ORDER BY plan_id", (month_key,)).fetchall(),
             "log": conn.execute("SELECT l.* FROM decision_log l LEFT JOIN payout_run r ON r.run_id = l.object_id "
                                 "LEFT JOIN exposure_plan p ON p.plan_id = l.object_id "
                                 "WHERE coalesce(r.month_key, p.month_key) = %s ORDER BY changed_at DESC", (month_key,)).fetchall(),
         }
+
+
+@app.post("/api/world/{month_key}/simulate")
+def simulate(month_key: int, user: dict = Depends(require_analyst)):
+    planned = _planned_months()
+    if month_key not in planned:
+        raise HTTPException(404, "Month outside the simulated horizon")
+    if _simulated(month_key):
+        raise HTTPException(409, "This month is already simulated")
+    previous = months.previous(month_key)
+    if previous in planned and not _loaded(previous):
+        raise HTTPException(409, f"Load month {previous} through the ETL first")
+    return world.simulate_month(month_key, planned_impressions(month_key))
+
+
+@app.post("/api/etl/{month_key}")
+def run_etl(month_key: int, user: dict = Depends(require_analyst)):
+    as_of = months.default_tau(month_key)
+    return {"as_of": as_of, "counts": etl.run(as_of)}
+
+
+@app.get("/api/etl/{month_key}/layers")
+def etl_layers(month_key: int):
+    ch = warehouse()
+    return {
+        "batches": rows(ch, "SELECT batch_id, as_of, table_name, layer, row_count FROM etl_batch_count "
+                            "WHERE startsWith(batch_id, {prefix:String}) ORDER BY batch_id, table_name, layer",
+                        {"prefix": _batch_prefix(month_key)}),
+        "rejects": rows(ch, "SELECT source_table, rule_id, count() AS rows FROM stg_rejected FINAL WHERE NOT resolved "
+                            "GROUP BY source_table, rule_id ORDER BY source_table, rule_id", {}),
+    }
 
 
 class SnapshotIn(BaseModel):
@@ -80,14 +145,22 @@ class PolicyIn(BaseModel):
     cr_low_ratio: float = Field(ge=0, le=1)
     cr_high_ratio: float = Field(ge=0, le=1)
     topup_tolerance: float = Field(ge=0, le=1)
+    psi: float = Field(ge=0, le=1)
+    s_new: float = Field(ge=0, le=1)
+
+
+@app.get("/api/policies")
+def get_policies(month: int | None = None):
+    with app_db() as conn:
+        return conn.execute("SELECT * FROM policy WHERE %(m)s::int IS NULL OR month_key = %(m)s "
+                            "ORDER BY month_key, policy_id, version", {"m": month}).fetchall()
 
 
 @app.post("/api/policies")
 def post_policy(body: PolicyIn, user: dict = Depends(require_analyst)):
     if body.cr_low_ratio >= body.cr_high_ratio:
         raise HTTPException(422, "CR_0 must be below CR_1")
-    values = body.model_dump(exclude={"month_key"})
-    policy_id, version = create_policy(body.month_key, user["user_id"], **values)
+    policy_id, version = create_policy(body.month_key, user["user_id"], **body.model_dump(exclude={"month_key"}))
     return {"policy_id": policy_id, "version": version}
 
 
@@ -103,6 +176,15 @@ def post_runs(body: RunIn, user: dict = Depends(require_analyst)):
         return {"run_ids": create_runs(body.snapshot_id, body.policy_id, body.policy_version, user["user_id"])}
     except RunError as exc:
         raise HTTPException(404, str(exc))
+
+
+@app.get("/api/runs")
+def run_registry(month: int | None = None):
+    with app_db() as conn:
+        return conn.execute(
+            "SELECT run_id, month_key, scenario, solver_status, status, snapshot_id, policy_id, policy_version, "
+            "solve_time_ms, adjustment_total_vnd, created_by, created_at, decided_by, decided_at, paid_by, paid_at "
+            "FROM payout_run WHERE %(m)s::int IS NULL OR month_key = %(m)s ORDER BY run_id", {"m": month}).fetchall()
 
 
 @app.get("/api/months/{month_key}/compare")
@@ -134,26 +216,27 @@ def explain_creator(run_id: str, creator_id: str):
     return run_query(warehouse(), "Q7", {"run_id": run_id, "creator_id": creator_id, "snapshot_id": run["snapshot_id"]})[0]
 
 
-class DecisionIn(BaseModel):
-    comment: str = ""
-
-
-@app.post("/api/{object_type}/{object_id}/{action}")
-def decide(object_type: str, object_id: str, action: str, body: DecisionIn, user: dict = Depends(current_user)):
-    kinds = {"runs": "PAYOUT_RUN", "plans": "EXPOSURE_PLAN"}
-    if object_type not in kinds or action not in ("submit", "approve", "reject"):
-        raise HTTPException(404, "Unknown action")
+@app.post("/api/runs/{run_id}/rerun")
+def post_rerun(run_id: str):
     try:
-        return change_status(kinds[object_type], object_id, action, user["user_id"], body.comment)
+        return rerun(run_id)
+    except RunError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.post("/api/runs/{run_id}/pay")
+def post_pay(run_id: str, user: dict = Depends(require_finance)):
+    try:
+        return pay(run_id, user["user_id"])
     except WorkflowError as exc:
         raise HTTPException(exc.status_code, str(exc))
 
 
-@app.get("/api/runs/{run_id}/export.csv")
+@app.get("/api/runs/{run_id}/export")
 def export_run(run_id: str):
     with app_db() as conn:
         run = conn.execute("SELECT status FROM payout_run WHERE run_id = %s", (run_id,)).fetchone()
-    if not run or run["status"] != "APPROVED":
+    if not run or run["status"] not in ("APPROVED", "PAID"):
         raise HTTPException(409, "Only an approved run can be exported")
     data = run_query(warehouse(), "Q11", {"run_id": run_id})[0]
     out = io.StringIO()
@@ -164,28 +247,85 @@ def export_run(run_id: str):
                              headers={"Content-Disposition": f"attachment; filename={run_id}.csv"})
 
 
-@app.get("/api/exposure/{month_key}/baseline")
-def exposure_baseline(month_key: int, tenure_days: int = 90, psi: float = 0.8):
+class DecisionIn(BaseModel):
+    comment: str = ""
+
+
+@app.post("/api/decisions/{object_type}/{object_id}/{action}")
+def decide(object_type: str, object_id: str, action: str, body: DecisionIn, user: dict = Depends(current_user)):
+    kinds = {"runs": "PAYOUT_RUN", "plans": "EXPOSURE_PLAN"}
+    if object_type not in kinds or action not in ("submit", "approve", "reject"):
+        raise HTTPException(404, "Unknown action")
     try:
-        return baseline(month_key, tenure_days, psi)
+        return change_status(kinds[object_type], object_id, action, user["user_id"], body.comment)
+    except WorkflowError as exc:
+        raise HTTPException(exc.status_code, str(exc))
+
+
+MODELS = [
+    {"name": "Pay LP", "slide": 7, "used_in": "Pay",
+     "decisions": ["r_c: rate per 1,000 weighted views of category c", "u_i: top-up of protected creator i"],
+     "objective": "Stage 1: minimise the total top-up U = sum u_i. Stage 2: keep U within (1 + epsilon) U* and "
+                  "minimise delta, the largest relative change of r_c against last month's rate q_c.",
+     "constraints": ["sum_c r_c V_c / 1000 + sum_i u_i + sum_i a_i = B",
+                     "for protected i: sum_c r_c v_ic / 1000 + u_i + a_i >= F_i",
+                     "r_EDU >= mu r_GENERAL", "r_c >= r_min", "u_i >= 0"],
+     "inputs": ["V_c, v_ic: weighted qualified views (Q3)", "a_i: audit adjustment frozen in the snapshot (Q2)",
+                "F_i = floor_ratio x last month's pay (Q2, Q3)", "q_c: last month's approved rates"],
+     "parameters": ["fund_vnd", "reserve_ratio (B = fund x (1 - reserve))", "floor_ratio", "min_videos",
+                    "edu_multiplier (mu)", "rpm_min_vnd (r_min)", "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio",
+                    "topup_tolerance (epsilon)"],
+     "outputs": ["dss_run_category_rpm", "dss_run_creator_category", "dss_run_creator_payout", "dss_kpi_result"]},
+    {"name": "B1 keep rates", "slide": 8, "used_in": "Pay", "decisions": [],
+     "objective": "Baseline: pay every category at last month's rate q_c; pay_i = merit + a_i; the total floats.",
+     "constraints": [], "inputs": ["V_c, v_ic", "a_i", "q_c"], "parameters": ["bonus_max_ratio", "cr_low_ratio",
+                                                                            "cr_high_ratio"],
+     "outputs": ["dss_run_creator_payout", "dss_kpi_result"]},
+    {"name": "B2 uniform scaling", "slide": 8, "used_in": "Pay", "decisions": [],
+     "objective": "Baseline: scale every q_c by (B - sum a_i) / sum_c q_c V_c / 1000 so the total equals B; "
+                  "no top-ups.",
+     "constraints": [], "inputs": ["V_c, v_ic", "a_i", "q_c"], "parameters": ["fund_vnd", "reserve_ratio"],
+     "outputs": ["dss_run_creator_payout", "dss_kpi_result"]},
+    {"name": "Plan LP", "slide": 9, "used_in": "Plan",
+     "decisions": ["x_s: impressions (millions) planned for segment s in NEW, T1, T2, T3"],
+     "objective": "Maximise watch time sum_s w_s x_s.",
+     "constraints": ["sum_s x_s = T", "sum_s p_s x_s <= B", "x_NEW >= s_new T",
+                     "psi L_s <= x_s <= 1.2 L_s for s in T1, T2, T3"],
+     "inputs": ["L_s, w_s, p_s of the base month (Q12, Q13)", "T: capacity forecast of the plan month (Q13)",
+                "protected creators' merit and pay for the forecast top-up"],
+     "parameters": ["psi", "s_new", "fund_vnd", "reserve_ratio", "floor_ratio"],
+     "outputs": ["exposure_plan", "dss_exposure_plan_segment"],
+     "model_management": ["what-if sweep over s_new and psi", "goal-seek psi for a segment change target",
+                          "goal-seek the largest s_new without forecast top-up"]},
+]
+
+
+@app.get("/api/models")
+def models():
+    return MODELS
+
+
+def _plan_error(func, *args):
+    try:
+        return func(*args)
     except PlanError as exc:
         raise HTTPException(409, str(exc))
+
+
+@app.get("/api/exposure/{month_key}/baseline")
+def exposure_baseline(month_key: int, psi: float = 0.8):
+    return _plan_error(baseline, month_key, psi)
 
 
 class PlanIn(BaseModel):
     month_key: int
-    s_new: float = Field(ge=0, le=1)
-    tenure_days: int = Field(gt=0)
-    psi: float = Field(ge=0, le=1)
-    lambda_max: float = Field(ge=1)
+    policy_id: str
+    policy_version: int
 
 
 @app.post("/api/exposure/plans")
 def post_plan(body: PlanIn, user: dict = Depends(require_analyst)):
-    try:
-        return create_plan(body.month_key, body.s_new, body.tenure_days, body.psi, body.lambda_max, user["user_id"])
-    except PlanError as exc:
-        raise HTTPException(409, str(exc))
+    return _plan_error(create_plan, body.month_key, body.policy_id, body.policy_version, user["user_id"])
 
 
 @app.get("/api/exposure/{month_key}/plans")
@@ -195,10 +335,41 @@ def exposure_plans(month_key: int):
 
 @app.get("/api/exposure/{month_key}/review")
 def exposure_review(month_key: int):
-    try:
-        return review(month_key)
-    except PlanError as exc:
-        raise HTTPException(409, str(exc))
+    return _plan_error(review, month_key)
+
+
+class SweepIn(PlanIn):
+    s_new_values: list[float] = Field(min_length=1, max_length=200)
+    psi_values: list[float] = Field(min_length=1, max_length=50)
+
+
+@app.post("/api/exposure/sweep")
+def post_sweep(body: SweepIn):
+    return _plan_error(what_if, body.month_key, body.policy_id, body.policy_version, body.s_new_values, body.psi_values)
+
+
+class SeekPsiIn(PlanIn):
+    s_new: float = Field(ge=0, le=1)
+    segment: str
+    min_change: float = Field(ge=-1)
+
+
+@app.post("/api/exposure/seek-psi")
+def post_seek_psi(body: SeekPsiIn):
+    return _plan_error(goal_seek_psi, body.month_key, body.policy_id, body.policy_version, body.s_new, body.segment,
+                       body.min_change)
+
+
+class SeekSNewIn(PlanIn):
+    psi: float = Field(ge=0, le=1)
+    max_topup_vnd: float = Field(0.0, ge=0)
+    max_watch_loss: float | None = Field(None, ge=0, le=1)
+
+
+@app.post("/api/exposure/seek-s-new")
+def post_seek_s_new(body: SeekSNewIn):
+    return _plan_error(goal_seek_s_new, body.month_key, body.policy_id, body.policy_version, body.psi,
+                       body.max_topup_vnd, body.max_watch_loss)
 
 
 ANALYSES = {
@@ -218,16 +389,16 @@ def analytics_list():
 
 
 @app.get("/api/analytics/{name}")
-def analytics(name: str, month_key: int):
+def analytics(name: str, month: int):
     if name not in ANALYSES:
         raise HTTPException(404, "Unknown analysis")
-    start, end = months.bounds(month_key)
-    cohort_start = months.bounds(months.previous(months.previous(month_key)))[0]
+    start, end = months.bounds(month)
+    cohort_start = months.bounds(months.previous(months.previous(month)))[0]
     with app_db() as conn:
-        approved = [r["run_id"] for r in conn.execute("SELECT run_id FROM payout_run WHERE status = 'APPROVED'")]
-        run_id = approved_run_id(conn, month_key)
-    params = {"month_start": start, "month_end": end, "quarter_start": months.bounds(month_key - 2)[0]
-              if month_key % 100 > 2 else start, "quarter_end": end, "n_min": 8, "cohort_start": cohort_start,
+        approved = [r["run_id"] for r in conn.execute("SELECT run_id FROM payout_run WHERE status IN ('APPROVED', 'PAID')")]
+        run_id = approved_run_id(conn, month)
+    params = {"month_start": start, "month_end": end, "quarter_start": months.bounds(month - 2)[0]
+              if month % 100 > 2 else start, "quarter_end": end, "n_min": 8, "cohort_start": cohort_start,
               "cohort_end": cohort_start + timedelta(days=27), "run_ids": approved, "min_income_vnd": 1_000_000,
               "run_id": run_id}
     return run_query(warehouse(), name, params)[0]

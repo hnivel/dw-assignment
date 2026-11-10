@@ -1,7 +1,10 @@
 export type Row = Record<string, unknown>
 
-let currentUser = 'analyst'
-export const setUser = (userId: string) => { currentUser = userId }
+export type UserId = 'analyst' | 'approver' | 'finance'
+
+let currentUser = (localStorage.getItem('dss-user') ?? 'analyst') as UserId
+export const getUser = () => currentUser
+export const setUser = (userId: UserId) => { currentUser = userId; localStorage.setItem('dss-user', userId) }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -20,3 +23,7 @@ export const api = {
   get: <T = Row[]>(path: string) => request<T>('GET', path),
   post: <T = Row>(path: string, body: unknown = {}) => request<T>('POST', path, body),
 }
+
+export const decide = (kind: 'runs' | 'plans', id: unknown, action: 'submit' | 'approve' | 'reject') =>
+  api.post(`/api/decisions/${kind}/${id}/${action}`, { comment: '' })
+

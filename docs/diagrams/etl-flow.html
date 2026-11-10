@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>One ETL batch, then the monthly snapshot</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #FAF9F5;
+      --color-ink:     #141413;
+      --color-muted:   #6B6A65;
+      --color-accent:  #C96442;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+    .frame { max-width: 1280px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Data flow · Data management subsystem</p>
+    <h1>One ETL batch, then the monthly snapshot</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="etl-flow-title etl-flow-desc">
+        <title id="etl-flow-title">One ETL batch, then the monthly snapshot</title>
+        <desc id="etl-flow-desc">ETL flow of the DSS: the six sources are copied as of a cut-off into 15 raw tables, standardized by stg views with rejected rows retried in later batches, loaded into the core star schema in dependency order and swapped in per month, counted in etl_batch_count, and later frozen by the snapshot into the marts with the quality gate.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6B6A65"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#C96442"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#3C6E8F"/></marker>
+        </defs>
+        <rect width="100%" height="100%" fill="#FAF9F5"/>
+<rect x="248" y="8" width="1008" height="344" rx="8" fill="rgba(20,20,19,0.02)" stroke="rgba(20,20,19,0.12)" stroke-width="0.8"/><rect x="260" y="12" width="172" height="12" rx="2" fill="#FAF9F5"/><text x="346.0" y="21" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em" text-anchor="middle">ONE ETL BATCH · etl.run(as_of)</text>
+<rect x="768" y="424" width="488" height="152" rx="8" fill="rgba(20,20,19,0.02)" stroke="rgba(20,20,19,0.12)" stroke-width="0.8"/><rect x="780" y="428" width="100" height="12" rx="2" fill="#FAF9F5"/><text x="830.0" y="437" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em" text-anchor="middle">MONTHLY SNAPSHOT</text>
+<line x1="168" y1="256" x2="264" y2="256" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="480" y1="256" x2="536" y2="256" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="728" y1="256" x2="784" y2="256" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="1016" y1="256" x2="1072" y2="256" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="600" y1="184" x2="600" y2="112" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="664" y1="112" x2="664" y2="184" stroke="#C96442" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<line x1="1156" y1="208" x2="1156" y2="112" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="900" y1="328" x2="900" y2="456" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<line x1="1016" y1="508" x2="1064" y2="508" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<rect x="176" y="236" width="80" height="12" rx="2" fill="#FAF9F5"/><text x="216" y="245" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">SRC_* ENGINES</text>
+<rect x="524" y="142" width="68" height="12" rx="2" fill="#FAF9F5"/><text x="558.0" y="151" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">REJECT_RULE</text>
+<rect x="672" y="142" width="64" height="12" rx="2" fill="#FAF9F5"/><text x="704.0" y="151" fill="#C96442" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">NEXT BATCH</text>
+<rect x="1164" y="154" width="44" height="12" rx="2" fill="#FAF9F5"/><text x="1186.0" y="163" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">COUNTS</text>
+<rect x="908" y="386" width="76" height="12" rx="2" fill="#FAF9F5"/><text x="946.0" y="395" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.06em" text-anchor="middle">FREEZE MONTH</text>
+<rect x="40" y="200" width="128" height="112" rx="6" fill="#FAF9F5"/>
+<rect x="40" y="200" width="128" height="112" rx="6" fill="rgba(20,20,19,0.03)" stroke="rgba(20,20,19,0.3)" stroke-width="1"/>
+<rect x="50" y="208" width="48" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="74.0" y="217" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">SOURCES</text>
+<text x="52" y="238" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Six sources</text>
+<text x="52" y="255" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">S1 to S6</text>
+<text x="52" y="269" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">3 PostgreSQL,</text>
+<text x="52" y="283" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">3 MySQL</text>
+<rect x="264" y="184" width="216" height="144" rx="6" fill="#FAF9F5"/>
+<rect x="264" y="184" width="216" height="144" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="274" y="192" width="28" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="288.0" y="201" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">RAW</text>
+<text x="276" y="222" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">raw · 15 tables</text>
+<text x="276" y="239" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">as-of filter on every table</text>
+<text x="276" y="253" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">large: 60-day look-back</text>
+<text x="276" y="267" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">  + anti-join on key, time</text>
+<text x="276" y="281" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">small: full copy,</text>
+<text x="276" y="295" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">  skipped when unchanged</text>
+<rect x="536" y="184" width="192" height="144" rx="6" fill="#FAF9F5"/>
+<rect x="536" y="184" width="192" height="144" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="546" y="192" width="28" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="560.0" y="201" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">STG</text>
+<text x="548" y="222" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">stg · 15 views</text>
+<text x="548" y="239" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">standardize identifiers,</text>
+<text x="548" y="253" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">time, units, codes, text</text>
+<text x="548" y="267" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="548" y="281" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">reject_rule on each row</text>
+<rect x="784" y="184" width="232" height="144" rx="6" fill="#FAF9F5"/>
+<rect x="784" y="184" width="232" height="144" rx="6" fill="rgba(201,100,66,0.08)" stroke="#C96442" stroke-width="1"/>
+<rect x="794" y="192" width="32" height="12" rx="2" fill="none" stroke="#C96442" stroke-opacity="0.5" stroke-width="0.8"/><text x="810.0" y="201" fill="#C96442" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">CORE</text>
+<text x="796" y="222" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">core · star schema</text>
+<text x="796" y="239" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">1  reference, calendar</text>
+<text x="796" y="253" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">2  dim_creator, SCD Type 2</text>
+<text x="796" y="267" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">   + graduation version</text>
+<text x="796" y="281" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">3  dim_video</text>
+<text x="796" y="295" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">4  facts, ASOF creator_key</text>
+<rect x="1072" y="208" width="168" height="96" rx="6" fill="#FAF9F5"/>
+<rect x="1072" y="208" width="168" height="96" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="1082" y="216" width="32" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="1098.0" y="225" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">CORE</text>
+<text x="1084" y="246" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Month swap</text>
+<text x="1084" y="263" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">REPLACE PARTITION</text>
+<text x="1084" y="277" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">per touched month</text>
+<rect x="536" y="40" width="192" height="72" rx="6" fill="#FAF9F5"/>
+<rect x="536" y="40" width="192" height="72" rx="6" fill="rgba(20,20,19,0.05)" stroke="#6B6A65" stroke-width="1"/>
+<rect x="546" y="48" width="28" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="560.0" y="57" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">STG</text>
+<text x="548" y="78" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">stg_rejected</text>
+<text x="548" y="95" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">rule, reason, raw row JSON</text>
+<rect x="1072" y="40" width="168" height="72" rx="6" fill="#FAF9F5"/>
+<rect x="1072" y="40" width="168" height="72" rx="6" fill="rgba(20,20,19,0.05)" stroke="#6B6A65" stroke-width="1"/>
+<rect x="1082" y="48" width="36" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="1100.0" y="57" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">AUDIT</text>
+<text x="1084" y="78" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">etl_batch_count</text>
+<text x="1084" y="95" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">raw = core + rejected</text>
+<rect x="784" y="456" width="232" height="104" rx="6" fill="#FAF9F5"/>
+<rect x="784" y="456" width="232" height="104" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="794" y="464" width="52" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="820.0" y="473" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">SNAPSHOT</text>
+<text x="796" y="494" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Monthly snapshot</text>
+<text x="796" y="511" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Q1, Q2: inputs as known at τ</text>
+<text x="796" y="525" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">Q9: six-check quality gate</text>
+<text x="796" y="539" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">row in input_snapshot</text>
+<rect x="1064" y="456" width="176" height="104" rx="6" fill="#FAF9F5"/>
+<rect x="1064" y="456" width="176" height="104" rx="6" fill="rgba(20,20,19,0.05)" stroke="#6B6A65" stroke-width="1"/>
+<rect x="1074" y="464" width="32" height="12" rx="2" fill="none" stroke="#6B6A65" stroke-opacity="0.5" stroke-width="0.8"/><text x="1090.0" y="473" fill="#6B6A65" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">MART</text>
+<text x="1076" y="494" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">Marts</text>
+<text x="1076" y="511" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">mart_creator_category_month</text>
+<text x="1076" y="525" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">mart_creator_month</text>
+<text x="1076" y="539" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">mart_dq_result</text>
+<text x="40" y="432" fill="#141413" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">as_of for month m: noon UTC,</text>
+<text x="40" y="448" fill="#141413" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">three days after month end.</text>
+<text x="40" y="464" fill="#141413" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">A second batch with the same</text>
+<text x="40" y="480" fill="#141413" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">as_of copies nothing.</text>
+<path d="M 200,424 L 372,336" fill="none" stroke="rgba(20,20,19,0.4)" stroke-width="1" stroke-dasharray="4,3"/>
+<circle cx="372" cy="336" r="2" fill="#141413"/>
+<line x1="40" y1="656" x2="1240" y2="656" stroke="rgba(20,20,19,0.1)" stroke-width="0.8"/>
+<text x="40" y="676" fill="#6B6A65" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.18em">LEGEND</text>
+<rect x="112" y="668" width="14" height="10" rx="2" fill="rgba(201,100,66,0.08)" stroke="#C96442" stroke-width="1"/>
+<text x="132" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Focal layer</text>
+<rect x="219.4" y="668" width="14" height="10" rx="2" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<text x="239.4" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">ETL layer or step</text>
+<rect x="359.20000000000005" y="668" width="14" height="10" rx="2" fill="rgba(20,20,19,0.05)" stroke="#6B6A65" stroke-width="1"/>
+<text x="379.20000000000005" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Bookkeeping or output table</text>
+<rect x="553.0" y="668" width="14" height="10" rx="2" fill="rgba(20,20,19,0.03)" stroke="rgba(20,20,19,0.3)" stroke-width="1"/>
+<text x="573.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Source databases</text>
+<line x1="687.4" y1="673" x2="713.4" y2="673" stroke="#6B6A65" stroke-width="1.2" marker-end="url(#arrow)"/>
+<text x="721.4" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Data flow</text>
+<line x1="798.0" y1="673" x2="824.0" y2="673" stroke="#C96442" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+<text x="832.0" y="676" fill="#6B6A65" font-size="9" font-family="Geist, system-ui, sans-serif">Retry of rejected rows</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
