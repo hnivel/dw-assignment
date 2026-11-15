@@ -90,7 +90,9 @@ The baselines represent what a manager would do without the DSS: keep last month
 | p_s | Pay per impression last month at the approved rates (merit only) | VND | Q12, Q13 |
 | T | This month's total impressions: the capacity forecast of Content Distribution, summed over surfaces | million impressions | Q13 |
 | B | Distributable budget | million VND | Policy |
-| ψ | Lower band factor for established segments (default 0.8) | | Policy |
+| ψ_s | Lower band factor per established tier (default 0.8 for T1, T2 and T3) | | Policy |
+| u_s | Upper band factor per established tier (default 1.2) | | Policy |
+| σ_s | Minimum share of T per established tier (default 0) | | Policy |
 | s_new | Minimum NEW share of impressions (default 10%) | | Policy |
 
 **Decision.** x_s, million impressions for segment s.
@@ -99,14 +101,15 @@ The baselines represent what a manager would do without the DSS: keep last month
 max  Σ_s w_s · x_s                         objective: total watch time (million seconds)
 s.t. Σ_s x_s = T                           C1: total traffic fixed
      x_NEW ≥ s_new · T                     C2: minimum NEW share
-     ψ · L_s ≤ x_s ≤ 1.2 · L_s,  s ∈ {T1, T2, T3}   C3: band around last month
+     ψ_s · L_s ≤ x_s ≤ u_s · L_s,  s ∈ {T1, T2, T3}   C3: band around last month
+     x_s ≥ σ_s · T,  s ∈ {T1, T2, T3}              C5: minimum share of all traffic
      Σ_s p_s · x_s ≤ B                     C4: forecast pay within the budget (million VND)
      x_s ≥ 0
 ```
 
-The upper band is fixed at 1.2, as written on slide 9. From C1 and C3 follows a hard limit on the NEW share, computed and shown before solving:
+Slide 9 uses one ψ = 0.8 and one upper band of 1.2 for all tiers; the policy holds them per tier, with these values as defaults. C5 is an extension beyond the slides. C3 is relative to last month, so a tier that sits at its lower band every month keeps only ψ^n of its traffic after n months (0.8^6 ≈ 26%). C5 is relative to the total traffic of the month and therefore does not compound; it stops the gradual loss of traffic of the tiers with low watch time per impression. With σ_s = 0 (the default) C5 is inactive and the model is the slide model. In the solver, C3 and C5 combine into one lower bound max(ψ_s L_s, σ_s T); a plan is infeasible when that bound exceeds u_s L_s. From C1, C3 and C5 follows a hard limit on the NEW share, computed and shown before solving:
 
-s_new_max = 1 − ψ · Σ_{s ≠ NEW} L_s / T.
+s_new_max = 1 − Σ_{s ≠ NEW} max(ψ_s L_s, σ_s T) / T.
 
 **Reported, not decided.** After solving, the plan reports for every segment the change against last month (x_s / L_s − 1), whether the segment sits at a band edge, the forecast watch time (w_s · x_s), last month's pay and the forecast pay (p_s · L_s and p_s · x_s), and the **forecast top-up**. The forecast assumes that each protected creator's merit scales with the traffic of the creator's segment: forecast top-up = Σ_i max(0, F_i − merit_i^last · x_s(i) / L_s(i)), over the protected creators of last month's approved run, with F_i = φ × last month's pay. A segment row carries a **top-up risk** flag when x_T1 < φ · L_T1. The top-up is decided by the Pay LP after the month, on real views.
 
@@ -119,10 +122,10 @@ s_new_max = 1 − ψ · Σ_{s ≠ NEW} L_s / T.
 | Pay LP | Pay | v_ic, V_c, eligibility, protection, F_i (Q3 on `mart_creator_category_month`, `mart_creator_month`); q_c (Q3 on `dss_run_category_rpm`); a_i (Q3 on `mart_creator_month`) | `fund_vnd`, `reserve_ratio`, `floor_ratio`, `min_videos`, `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε) | `payout_run` (application database); `dss_run_category_rpm`, `dss_run_creator_category`, `dss_run_creator_payout`, `dss_kpi_result` (warehouse) |
 | B1 keep rates | Pay | v_ic, a_i, q_c | `bonus_max_ratio`, `cr_low_ratio`, `cr_high_ratio` (through v_ic) | Same tables, scenario `B1_KEEP_RPM` |
 | B2 same cut for all | Pay | v_ic, a_i, q_c | `fund_vnd`, `reserve_ratio` | Same tables, scenario `B2_UNIFORM` |
-| Plan LP | Plan | L_s, w_s, p_s of the base month (Q12 into `mart_segment_month`, read by Q13); T of the plan month (Q13 on `fact_capacity_forecast_month`); protected creators' merit and pay (`exposure_protected.sql`) | `psi`, `s_new`, `fund_vnd`, `reserve_ratio`, `floor_ratio` | `exposure_plan` (application database); `dss_exposure_plan_segment` (warehouse) |
+| Plan LP | Plan | L_s, w_s, p_s of the base month (Q12 into `mart_segment_month`, read by Q13); T of the plan month (Q13 on `fact_capacity_forecast_month`); protected creators' merit and pay (`exposure_protected.sql`) | `psi`, `upper_band_ratio`, `s_new`, `fund_vnd`, `reserve_ratio`, `floor_ratio` | `exposure_plan` (application database); `dss_exposure_plan_segment` (warehouse) |
 | What-if sweep | Plan | Plan LP inputs | Grid of s_new and ψ | Rows of (s_new, ψ, feasible, x_s, watch time, forecast top-up, change per segment); not stored |
-| Goal-seek ψ | Plan | Plan LP inputs | s_new, segment, minimum change | The smallest ψ meeting the target, with its plan; not stored |
-| Goal-seek s_new | Plan | Plan LP inputs | ψ, maximum forecast top-up, optional maximum watch-time loss | The largest s_new meeting the targets, with its plan; not stored |
+| Goal-seek ψ | Plan | Plan LP inputs | s_new, tier, watch-time loss limit | The largest ψ of the tier within the limit, with its plan; not stored |
+| Goal-seek s_new | Plan | Plan LP inputs | Maximum forecast top-up, optional maximum watch-time loss | The largest s_new meeting the targets, with its plan; not stored |
 
 The KPIs of every payout run are computed by Q4 and stored in long format (one row per KPI) in `dss_kpi_result`:
 
@@ -173,10 +176,12 @@ All parameters of both models live in one versioned **policy** in the applicatio
 | `bonus_max_ratio` | β_max | 20% | Pay |
 | `cr_low_ratio`, `cr_high_ratio` | CR_0, CR_1 | 30%, 70% | Pay |
 | `topup_tolerance` | ε | 1% | Pay (stage 2) |
-| `psi` | ψ | 0.8 | Plan |
+| `psi_t1`, `psi_t2`, `psi_t3` | ψ_s | 0.8 | Plan (C3, lower band) |
+| `upper_band_t1`, `upper_band_t2`, `upper_band_t3` | u_s | 1.2 | Plan (C3, upper band) |
+| `min_share_t1`, `min_share_t2`, `min_share_t3` | σ_s | 0 | Plan (C5, minimum share of T) |
 | `s_new` | s_new | 10% | Plan |
 
-A policy is identified by `POL-yyyymm` and a version number. A version is never changed; the Analyst's "Save as new version" inserts the next version. Every payout run and every plan stores the `(policy_id, version)` it used, enforced by a foreign key, so any result can be traced to the exact parameters behind it. The NEW threshold (90 days) and the upper band (1.2) are fixed, not policy parameters.
+A policy is identified by `POL-yyyymm` and a version number. A version is never changed; the Analyst's "Save as new version" inserts the next version. Every payout run and every plan stores the `(policy_id, version)` it used, enforced by a foreign key, so any result can be traced to the exact parameters behind it. The NEW threshold (90 days) is fixed, not a policy parameter.
 
 ---
 
@@ -246,7 +251,7 @@ The **what-if sweep** (`POST /api/exposure/sweep`) solves the Plan LP for every 
 
 Goal-seeking scans a grid rather than assuming monotonicity, because each LP is cheap.
 
-**Goal-seek on ψ** (`POST /api/exposure/seek-psi`): the smallest ψ, scanning 0.00, 0.01, ..., 1.00, whose plan is feasible and keeps a chosen segment's change x_g / L_g − 1 at or above a target. On the slide 10 data: "which ψ keeps the Tier 2 loss at −10% at s_new = 15%?" Answer: **ψ = 0.90** (test `test_seek_psi_finds_smallest_feasible_psi`).
+**Goal-seek on ψ** (`POST /api/exposure/seek-psi`): for one chosen tier, the largest ψ, scanning 0.01, 0.02, ..., 1.00, whose plan is feasible and whose watch time stays within a loss limit of the reference plan with that tier's ψ at 0; the other tiers keep the policy's ψ. The scan stops at the first ψ that fails, because a larger ψ only shrinks the feasible region and therefore cannot raise watch time. A target on a tier's traffic change is not offered: the LP keeps the tiers with low watch time per impression at their lower band, so their change equals ψ − 1 and the answer would follow from the parameter directly. On the slide 10 data with s_new = 20% and Tier 1 at ψ = 0.8: the reference plan gives 53.0 million seconds; a loss limit of 3% gives **ψ_T2 = 0.86** (51.42, −2.98%), and without a loss limit Tier 2 can keep all of its traffic (ψ_T2 = 1.0) because Tier 1 still has room above its own lower band (tests `test_seek_psi_finds_largest_psi_within_watch_loss`, `test_seek_psi_holds_other_tiers_at_policy_psi`).
 
 **Goal-seek on s_new** (`POST /api/exposure/seek-s-new`): the largest s_new, scanning 0.000, 0.001, ... up to s_new_max, whose plan is feasible with a forecast top-up at most a given amount (zero by default) and, optionally, a watch-time loss against Σ_s w_s · L_s at most a given share. On the slide 10 data with ψ = 0.8: "how large can the NEW share be without any forecast top-up?" Answer: **22%** (test `test_seek_s_new_stops_at_topup_boundary`). At 22% the plan is T1 / T2 / NEW = 5.4 / 2.4 / 2.2, and A's forecast merit is 30.0 × 5.4 / 6.0 = 27.0 M VND, exactly the floor; any larger share pushes A below it. Allowing a forecast top-up of 1.5 M VND raises the answer to 25% (`test_seek_s_new_with_topup_budget`).
 

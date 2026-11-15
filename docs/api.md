@@ -46,7 +46,7 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | GET | `/api/exposure/{month_key}/plans` | any | Plans of a month with their segment rows |
 | GET | `/api/exposure/{month_key}/review` | any | Plan against actual |
 | POST | `/api/exposure/sweep` | any | What-if sweep over s_new and ψ |
-| POST | `/api/exposure/seek-psi` | any | Goal-seek the smallest ψ for a segment target |
+| POST | `/api/exposure/seek-psi` | any | Goal-seek the largest ψ within a watch-time loss limit |
 | POST | `/api/exposure/seek-s-new` | any | Goal-seek the largest s_new for a top-up target |
 | GET | `/api/analytics` | any | List of the additional analyses |
 | GET | `/api/analytics/{name}` | any | Result of one analysis for a month |
@@ -154,7 +154,9 @@ Saves a new version of the month's policy. Body (all fields required):
 | `bonus_max_ratio` | 0 to 1 | Largest engagement bonus |
 | `cr_low_ratio`, `cr_high_ratio` | 0 to 1, low < high | Completion range mapped to the bonus |
 | `topup_tolerance` | 0 to 1 | Stage-2 tolerance ε |
-| `psi` | 0 to 1 | Lower band ψ of the Plan LP |
+| `psi_t1`, `psi_t2`, `psi_t3` | 0 to 1 | Lower band ψ_s per tier |
+| `upper_band_t1`, `upper_band_t2`, `upper_band_t3` | ≥ 1 | Upper band u_s per tier |
+| `min_share_t1`, `min_share_t2`, `min_share_t3` | 0 to 1, default 0 | Minimum share σ_s of all traffic per tier |
 | `s_new` | 0 to 1 | Minimum NEW share of the Plan LP |
 
 Response: `{"policy_id": "POL-202606", "version": 2}`. Error 422 when `cr_low_ratio ≥ cr_high_ratio` or a field is out of range.
@@ -221,9 +223,9 @@ Approving a payout run also writes its settlement ledger in the warehouse.
 
 The model base and directory: a list of four objects (`Pay LP`, `B1 keep rates`, `B2 uniform scaling`, `Plan LP`), each with `name`, `slide`, `used_in`, `decisions`, `objective`, `constraints`, `inputs`, `parameters`, `outputs`, and for the Plan LP `model_management` (the questions it answers).
 
-### GET /api/exposure/{month_key}/baseline?psi=0.8
+### GET /api/exposure/{month_key}/baseline?policy_id=POL-202606&policy_version=1
 
-Plan inputs (Q13): one row per segment of the previous month with `segment_code`, `last_impressions_m` (L_s), `watch_s_per_impression` (w_s), `pay_vnd_per_impression` (p_s), `total_impressions_m` (T of `month_key`) and `s_new_max` for the given ψ. The segment mart of the previous month is built on first use from that month's approved run. Error 409 when the previous month has no approved run or the month has no capacity forecast.
+Plan inputs (Q13): one row per segment of the previous month with `segment_code`, `last_impressions_m` (L_s), `watch_s_per_impression` (w_s), `pay_vnd_per_impression` (p_s), `total_impressions_m` (T of `month_key`) and `s_new_max` under the per-tier bands and share floors of the given policy version. The segment mart of the previous month is built on first use from that month's approved run. Error 409 when the previous month has no approved run or the month has no capacity forecast.
 
 ### POST /api/exposure/plans (Analyst)
 
@@ -248,7 +250,7 @@ Plan against actual (Q14), one row per segment: `segment_code`, `planned_m`, `de
 
 ### POST /api/exposure/sweep
 
-Body: the plan reference (`month_key`, `policy_id`, `policy_version`) plus `s_new_values` (1 to 200 values) and `psi_values` (1 to 50 values). Response: one object per pair, ψ-major:
+Body: the plan reference (`month_key`, `policy_id`, `policy_version`) plus `s_new_values` (1 to 200 values) and `psi_values` (1 to 50 values; a number applies to every tier, `null` keeps the policy's ψ per tier). Response: one object per pair, ψ-major:
 
 ```json
 [{"s_new": 0.10, "psi": 0.8, "feasible": true,
@@ -261,11 +263,11 @@ For an infeasible pair, `impressions`, `watch_time`, `forecast_topup` and `chang
 
 ### POST /api/exposure/seek-psi
 
-Body: plan reference plus `s_new` (0 to 1), `segment` (`T1`, `T2`, `T3`) and `min_change` (≥ −1). Returns the row (same shape as a sweep row) of the smallest ψ in steps of 0.01 whose plan is feasible and keeps the segment's change at or above `min_change`, or `null` when no ψ meets the target.
+Body: plan reference plus `s_new` (0 to 1), `segment` (`T1`, `T2` or `T3`) and `max_watch_loss` (0 to 1). Returns the row (same shape as a sweep row, plus `segment`, `reference_watch_time` and `watch_loss`) of the largest ψ of that tier, in steps of 0.01, whose plan is feasible and whose watch time is at most `max_watch_loss` below the plan with that tier's ψ at 0; the other tiers keep the policy's ψ. Returns `null` when the reference plan is infeasible.
 
 ### POST /api/exposure/seek-s-new
 
-Body: plan reference plus `psi` (0 to 1), `max_topup_vnd` (≥ 0, default 0) and optionally `max_watch_loss` (0 to 1, relative to last month's watch time Σ w_s L_s). Returns the row of the largest s_new in steps of 0.001, up to s_new_max, whose plan is feasible and meets the targets, or `null`.
+Body: plan reference plus `max_topup_vnd` (≥ 0, default 0) and optionally `max_watch_loss` (0 to 1, relative to last month's watch time Σ w_s L_s). Returns the row of the largest s_new in steps of 0.001, up to s_new_max, whose plan is feasible under the policy's bands and share floors and meets the targets, or `null`.
 
 ## 9. Analytics
 

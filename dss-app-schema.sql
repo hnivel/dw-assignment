@@ -33,7 +33,15 @@ CREATE TABLE policy (                                 -- Pay and Plan settings; 
     cr_low_ratio        NUMERIC(9,6)  NOT NULL,                                         -- CR_0
     cr_high_ratio       NUMERIC(9,6)  NOT NULL,                                         -- CR_1
     topup_tolerance     NUMERIC(9,6)  NOT NULL DEFAULT 0.01 CHECK (topup_tolerance BETWEEN 0 AND 1),  -- epsilon
-    psi                 NUMERIC(9,6)  NOT NULL CHECK (psi BETWEEN 0 AND 1),             -- lower band x_s >= psi L_s
+    psi_t1              NUMERIC(9,6)  NOT NULL CHECK (psi_t1 BETWEEN 0 AND 1),        -- lower band x_T1 >= psi L_T1
+    psi_t2              NUMERIC(9,6)  NOT NULL CHECK (psi_t2 BETWEEN 0 AND 1),        -- lower band x_T2 >= psi L_T2
+    psi_t3              NUMERIC(9,6)  NOT NULL CHECK (psi_t3 BETWEEN 0 AND 1),        -- lower band x_T3 >= psi L_T3
+    upper_band_t1       NUMERIC(9,6)  NOT NULL CHECK (upper_band_t1 >= 1),           -- upper band x_T1 <= u L_T1
+    upper_band_t2       NUMERIC(9,6)  NOT NULL CHECK (upper_band_t2 >= 1),           -- upper band x_T2 <= u L_T2
+    upper_band_t3       NUMERIC(9,6)  NOT NULL CHECK (upper_band_t3 >= 1),           -- upper band x_T3 <= u L_T3
+    min_share_t1        NUMERIC(9,6)  NOT NULL DEFAULT 0 CHECK (min_share_t1 BETWEEN 0 AND 1),  -- x_T1 >= sigma T
+    min_share_t2        NUMERIC(9,6)  NOT NULL DEFAULT 0 CHECK (min_share_t2 BETWEEN 0 AND 1),  -- x_T2 >= sigma T
+    min_share_t3        NUMERIC(9,6)  NOT NULL DEFAULT 0 CHECK (min_share_t3 BETWEEN 0 AND 1),  -- x_T3 >= sigma T
     s_new               NUMERIC(9,6)  NOT NULL CHECK (s_new BETWEEN 0 AND 1),           -- minimum NEW share
     created_by          TEXT NOT NULL REFERENCES app_user,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -74,7 +82,6 @@ CREATE TABLE exposure_plan (
     policy_id               TEXT NOT NULL,
     policy_version          INT  NOT NULL,
     s_new                   NUMERIC(9,6) NOT NULL CHECK (s_new BETWEEN 0 AND 1),
-    psi                     NUMERIC(9,6) NOT NULL CHECK (psi BETWEEN 0 AND 1),
     total_impressions_m     NUMERIC(18,6) NOT NULL CHECK (total_impressions_m > 0),   -- T
     s_new_max               NUMERIC(9,6),
     distributable_vnd       NUMERIC(18,0) NOT NULL,   -- B

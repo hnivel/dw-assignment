@@ -39,7 +39,7 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 | Figure | Meaning |
 | --- | --- |
 | Traffic this month | T: the impressions Content Distribution forecasts for the whole feed this month, in millions |
-| Most new creators can get | s_new_max = 1 − ψ × (last month's Tier 1 + Tier 2 + Tier 3 impressions) / T: the largest share of impressions new creators can receive while the established tiers keep at least ψ of last month. A minimum share above this cannot be planned. |
+| Most new creators can get | s_new_max = 1 − Σ max(ψ_s × last month's impressions of tier s, σ_s × T) / T over Tier 1, 2 and 3: the largest share of impressions new creators can receive while every established tier keeps its minimum traffic. A minimum share above this cannot be planned. |
 | New creators last month | The share of last month's impressions that went to new creators |
 | Forecast top-up | For the displayed plan, the cash the platform is expected to add to keep protected Tier 1 creators at their floor if their pay scales with their group's traffic. Shown in amber when positive. |
 
@@ -50,8 +50,10 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 | Monthly fund (VND) | The fund for the month (5,000,000,000 by default) |
 | Held back for late fraud | Reserve ρ; the distributable budget is fund × (1 − ρ) (4% by default, 4.8 bn VND distributed) |
 | Protected creators keep at least | Floor φ: a protected creator receives at least this share of last month's pay (90%) |
-| Minimum share kept by established tiers | ψ: each of Tier 1, 2 and 3 keeps at least this share of last month's impressions (80%) |
 | Minimum share for new creators | s_new: new creators receive at least this share of all impressions (10%) |
+| Tier table: Keeps at least, of last month | ψ_s per tier: the tier keeps at least this share of its impressions of last month (80% for each tier) |
+| Tier table: Reaches at most, of last month | u_s per tier: the tier receives at most this multiple of last month's impressions (120% for each tier) |
+| Tier table: Minimum share of all traffic | σ_s per tier: the tier receives at least this share of all impressions of the month (0%, inactive). Unlike ψ_s, this floor does not shrink when the tier loses traffic, so it prevents a tier from losing its traffic over many months. |
 | *Payout rules* (collapsed): Videos per month to count as active | n_min: a Tier 1 creator must publish at least this many videos in the month to be protected (8) |
 | Education rate vs General, at least × | μ: the Education rate is at least μ times the General rate (1.2) |
 | Lowest rate per 1,000 views (VND) | r_min (5,000) |
@@ -66,11 +68,11 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 **Charts.**
 
 - *Watch time against the new-creator share.* Each point is a complete plan at the policy's ψ for a minimum new-creator share from 0% to 50% (in steps of 2%); the vertical axis is total watch time in million hours. The red dashed line marks the limit s_new_max, the grey dotted line the policy's s_new. The flat part of the curve is where the minimum does not bind; beyond the limit no plan exists.
-- *Effect of the established tiers' minimum share.* The same curve with ψ = 80% and ψ = 90%. A higher ψ protects established creators but ends the curve earlier.
+- *Effect of the established tiers' minimum share.* The same curve with ψ = 80% and ψ = 90% for every tier (upper bands and share floors from the policy). A higher ψ protects established creators but ends the curve earlier.
 
 **Goal seeking.** Two questions that start from a target outcome and return the policy setting that achieves it:
 
-- *Minimum retention for established tiers.* Choose Tier 2 or Tier 3 (default Tier 3) and the smallest acceptable traffic change (default −10%), then press *Calculate*. The answer is the lowest retention floor ψ, at the policy's s_new, whose plan keeps that tier's traffic change at or above the target. On June 2026 data, Tier 3 at −10% requires ψ = 90%; on the worked example of slide 10 (s_new = 15%, Tier 2 at least −10%) the answer is also 90%. Tier 1 is not offered because the model never reduces it. When the target holds even without any floor, the page states "Target is met without any retention floor."
+- *Strongest retention for established tiers.* Choose a tier (default Tier 3) and the largest acceptable watch-time loss (default 0.1%), then press *Calculate*. The answer is the highest retention floor ψ for that tier, at the policy's s_new and with the other tiers at their policy values, whose plan loses at most that share of watch time compared with the plan without a floor for that tier. The tier then loses at most 1 − ψ of last month's traffic. The question is asked this way because the Plan LP keeps the low-watch-time tiers exactly at their lower band, so a target on a tier's traffic change would always give ψ = 1 + target and needs no calculation; the cost of the floor in watch time cannot be read off the parameter.
 - *Maximum new-creator share.* Set the forecast top-up limit (default 50 M VND; replaced by the current plan's forecast top-up once a plan is calculated) and, optionally, the watch-time loss limit against last month (default 5%; leave empty for no limit), then press *Calculate*. The answer is the highest s_new, at the policy's ψ, that meets both limits. On the worked example with no top-up allowed the answer is 22%.
 
 Each answer also states the watch time, the forecast top-up and the traffic change of every group. The two questions run independently. When no setting meets the target, the page states "No feasible setting meets this target. Relax the target and recalculate."

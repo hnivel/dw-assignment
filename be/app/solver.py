@@ -112,13 +112,18 @@ class PlanSolution:
 
 
 def solve_plan(last: dict[str, float], watch: dict[str, float], pay: dict[str, float],
-               total: float, budget: float, s_new: float, psi: float, upper: float = 1.2) -> PlanSolution:
+               total: float, budget: float, s_new: float, psi: dict[str, float], upper: dict[str, float],
+               min_share: dict[str, float]) -> PlanSolution:
     """Plan LP (slide 9). Decision x_s, impressions per segment s.
 
-    last: L_s, watch: w_s, pay: p_s, total: T, budget: B, s_new: minimum NEW share, psi: band floor factor.
+    last: L_s, watch: w_s, pay: p_s, total: T, budget: B, s_new: minimum NEW share. Per established tier s:
+    psi: lower band factor, upper: upper band factor, min_share: minimum share sigma_s of T.
     """
     segs = list(last)
-    bounds = [(0, None) if s == "NEW" else (psi * last[s], upper * last[s]) for s in segs]
+    lower = lower_bounds(last, total, psi, min_share)
+    if any(lower[s] > upper[s] * last[s] + 1e-9 for s in lower):
+        return PlanSolution("INFEASIBLE", {})
+    bounds = [(0, None) if s == "NEW" else (lower[s], upper[s] * last[s]) for s in segs]
     a_ub = [[pay[s] for s in segs]]
     b_ub = [budget]
     if "NEW" in segs:
@@ -131,10 +136,15 @@ def solve_plan(last: dict[str, float], watch: dict[str, float], pay: dict[str, f
     return PlanSolution("OPTIMAL", {s: float(v) for s, v in zip(segs, res.x)}, float(-res.fun))
 
 
-def new_share_max(last: dict[str, float], total: float, psi: float) -> float:
-    """Hard limit s_new_max = 1 - psi * Sigma_{s != NEW} L_s / T (slide 9)."""
-    others = sum(v for s, v in last.items() if s != "NEW")
-    return 1 - psi * others / total
+def lower_bounds(last: dict[str, float], total: float, psi: dict[str, float],
+                 min_share: dict[str, float]) -> dict[str, float]:
+    """Lower bound per established tier: max(psi_s L_s, sigma_s T)."""
+    return {s: max(psi[s] * v, min_share[s] * total) for s, v in last.items() if s != "NEW"}
+
+
+def new_share_max(last: dict[str, float], total: float, psi: dict[str, float], min_share: dict[str, float]) -> float:
+    """Hard limit s_new_max = 1 - Sigma_s max(psi_s L_s, sigma_s T) / T (slide 9, with tier share floors)."""
+    return 1 - sum(lower_bounds(last, total, psi, min_share).values()) / total
 
 
 def forecast_topup(impressions: dict[str, float], last: dict[str, float],

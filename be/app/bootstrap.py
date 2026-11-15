@@ -11,7 +11,7 @@ from datetime import date
 
 from . import etl, months, world
 from .db import CH_DATABASE, SCHEMA_DIR, app_db, run_query, statements, warehouse
-from .exposure import baseline, create_plan, planned_impressions
+from .exposure import baseline_with_limit, create_plan, planned_impressions
 from .payout import create_runs, pay
 from .snapshot import create_snapshot
 from .workflow import change_status
@@ -23,7 +23,8 @@ USERS = [
 ]
 DEFAULT_POLICY = dict(fund_vnd=5_000_000_000, reserve_ratio=0.04, floor_ratio=0.9, min_videos=8, edu_multiplier=1.2,
                       rpm_min_vnd=5_000, bonus_max_ratio=0.2, cr_low_ratio=0.3, cr_high_ratio=0.7, topup_tolerance=0.01,
-                      psi=0.8, s_new=0.10)
+                      psi_t1=0.8, psi_t2=0.8, psi_t3=0.8, upper_band_t1=1.2, upper_band_t2=1.2, upper_band_t3=1.2,
+                      min_share_t1=0.0, min_share_t2=0.0, min_share_t3=0.0, s_new=0.10)
 
 
 def reset_schemas() -> None:
@@ -114,7 +115,7 @@ def main() -> None:
         create_policy(month_key)
     if args.history and args.history < len(month_keys):
         open_month = month_keys[args.history]
-        base = baseline(open_month, DEFAULT_POLICY["psi"])
+        base = baseline_with_limit(open_month, f"POL-{open_month}", 1)
         last = {r["segment_code"]: float(r["last_impressions_m"]) for r in base}
         print(f"{open_month} baseline: NEW share {last['NEW'] / sum(last.values()):.1%}, "
               f"T {base[0]['total_impressions_m']:.1f}M, s_new_max {base[0]['s_new_max']:.1%}")

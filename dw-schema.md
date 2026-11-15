@@ -804,26 +804,20 @@ LEFT JOIN merit   AS m ON m.creator_id = s.creator_id
 GROUP BY s.segment_code;
 ```
 
-**Q13. Plan inputs, then the trade-off table of saved plans.** The first query returns, per segment of the baseline month, $L_s$ (million impressions), $w_s$ (watch seconds per impression) and $p_s$ (VND per impression), with this month's total impressions $T$ (million, the capacity forecast summed over surfaces) and the hard limit s_new_max = 1 − ψ · Σ L_s / T (sum over T1, T2, T3) for a given ψ. The second returns the segment rows of the saved plans; plan parameters (s_new, ψ) come from the application database.
+**Q13. Plan inputs, then the trade-off table of saved plans.** The first query returns, per segment of the baseline month, $L_s$ (million impressions), $w_s$ (watch seconds per impression) and $p_s$ (VND per impression), with this month's total impressions $T$ (million, the capacity forecast summed over surfaces). The hard limit s_new_max depends on the per-tier bands and share floors of the policy and is computed by the application. The second returns the segment rows of the saved plans; plan parameters (s_new, ψ, upper bands, share floors) come from the application database.
 
 ```sql
 SELECT s.segment_code,
        s.last_impressions_m,
        s.watch_s_per_impression,
        s.pay_vnd_per_impression,
-       c.total_impressions_m,
-       1 - {psi:Float64} * toFloat64(e.established_m) / c.total_impressions_m  AS s_new_max
+       c.total_impressions_m
 FROM mart_segment_month AS s FINAL
 CROSS JOIN (
     SELECT sum(forecast_impressions) / 1000000 AS total_impressions_m
     FROM fact_capacity_forecast_month FINAL
     WHERE month_key = {month_key:UInt32}
 ) AS c
-CROSS JOIN (
-    SELECT sum(last_impressions_m) AS established_m
-    FROM mart_segment_month FINAL
-    WHERE month_key = {baseline_month_key:UInt32} AND segment_code != 'NEW'
-) AS e
 WHERE s.month_key = {baseline_month_key:UInt32}
 ORDER BY s.segment_code;
 
@@ -1034,9 +1028,9 @@ Records that people create, change and approve live in a relational database (Po
 | --- | --- | --- | --- |
 | `app_user` | user | `user_id`, `display_name`, `role` | Roles `ANALYST`, `APPROVER`, `FINANCE` (slide 14). The demo users are `analyst` (Lan), `approver` (Minh) and `finance` (Hoa). |
 | `input_snapshot` | frozen month of inputs | `snapshot_id` (`SNAP-yyyymm-nn`), `month_key`, `audit_as_of` (τ), `dq_passed`, `dq_report` (JSON copy of the six gate results), `created_by`, `created_at` | A snapshot names the mart rows built by Q1 and Q2 for the month, as known at τ. `dq_passed` is false when any check is FAIL. |
-| `policy` | policy version | `policy_id` (`POL-yyyymm`), `version`, `month_key`, `name`; Pay settings `fund_vnd`, `reserve_ratio` (ρ), `distributable_vnd` (B, generated as `round(fund × (1 − ρ))`), `floor_ratio`, `min_videos` (n_min), `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε); Plan settings `psi` (ψ), `s_new`; `created_by`, `created_at` | One versioned policy holds both the Pay and the Plan settings (slide 27). A version is never updated: saving a change inserts the next version. Check constraints keep every ratio in [0, 1] and require CR_0 < CR_1. |
+| `policy` | policy version | `policy_id` (`POL-yyyymm`), `version`, `month_key`, `name`; Pay settings `fund_vnd`, `reserve_ratio` (ρ), `distributable_vnd` (B, generated as `round(fund × (1 − ρ))`), `floor_ratio`, `min_videos` (n_min), `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε); Plan settings `psi_t1`..`psi_t3` (ψ_s), `upper_band_t1`..`upper_band_t3` (u_s), `min_share_t1`..`min_share_t3` (σ_s), `s_new`; `created_by`, `created_at` | One versioned policy holds both the Pay and the Plan settings (slide 27). A version is never updated: saving a change inserts the next version. Check constraints keep every ratio in [0, 1] and require CR_0 < CR_1. |
 | `payout_run` | payout calculation | `run_id` (`RUN-yyyymm-nnn`), `snapshot_id`, `month_key`, `policy_id`, `policy_version`, `scenario` (`DSS_LP`, `B2_UNIFORM`, `B1_KEEP_RPM`), `solver_status` (`OPTIMAL`, `INFEASIBLE`, `NOT_APPLICABLE` for the baselines), `stage1_topup_vnd` (U*), `stage2_max_rpm_change` (δ), `adjustment_total_vnd` (Σ a_i), `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at`, `paid_by`, `paid_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `PAID`. Every calculation is a new row with a new identifier; results are never written again under an old identifier. |
-| `exposure_plan` | plan calculation | `plan_id` (`EXP-yyyymm-nn`), `month_key`, `baseline_month_key`, `policy_id`, `policy_version`, `s_new`, `psi`, `total_impressions_m` (T), `s_new_max`, `distributable_vnd` (B), `solver_status` (`OPTIMAL`, `INFEASIBLE`), `watch_time_s`, `forecast_topup_vnd`, `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`. The segment rows of the plan are in the warehouse table `dss_exposure_plan_segment`. |
+| `exposure_plan` | plan calculation | `plan_id` (`EXP-yyyymm-nn`), `month_key`, `baseline_month_key`, `policy_id`, `policy_version`, `s_new`, `total_impressions_m` (T), `s_new_max`, `distributable_vnd` (B), `solver_status` (`OPTIMAL`, `INFEASIBLE`), `watch_time_s`, `forecast_topup_vnd`, `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`. The segment rows of the plan are in the warehouse table `dss_exposure_plan_segment`. |
 | `decision_log` | status change | `log_id`, `object_type` (`PAYOUT_RUN`, `EXPOSURE_PLAN`), `object_id`, `from_status`, `to_status`, `user_id`, `comment`, `changed_at` | Every submission, approval, rejection and payment is appended; nothing is updated or deleted. |
 
 Rules enforced by the database itself, independently of the application code:

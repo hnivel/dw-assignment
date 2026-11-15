@@ -3,6 +3,9 @@ import pytest
 
 from app.solver import forecast_topup, largest_remainder, new_share_max, solve_pay, solve_plan
 
+UPPER = {"T1": 1.2, "T2": 1.2}
+NO_SHARE = {"T1": 0.0, "T2": 0.0}
+
 
 def test_pay_lp_matches_slide_8_example():
     # Slide 8: A (Tier 1, protected) EDU 1,500,000 + GENERAL 1,200,000 views; B ENT 2,000,000; C ENT 400,000 + EDU 500,000.
@@ -102,7 +105,7 @@ def test_plan_lp_matches_slide_10_example(s_new, expected, watch_time):
         last={"T1": 6.0, "T2": 3.0, "NEW": 1.0},
         watch={"T1": 6, "T2": 5, "NEW": 3},
         pay={"T1": 5, "T2": 4, "NEW": 3},
-        total=10, budget=45, s_new=s_new, psi=0.8,
+        total=10, budget=45, s_new=s_new, psi={"T1": 0.8, "T2": 0.8}, upper=UPPER, min_share=NO_SHARE,
     )
     assert solution.status == "OPTIMAL"
     assert solution.impressions == pytest.approx(expected)
@@ -114,10 +117,10 @@ def test_plan_lp_slide_10_infeasible_above_new_share_max():
         last={"T1": 6.0, "T2": 3.0, "NEW": 1.0},
         watch={"T1": 6, "T2": 5, "NEW": 3},
         pay={"T1": 5, "T2": 4, "NEW": 3},
-        total=10, budget=45, s_new=0.30, psi=0.8,
+        total=10, budget=45, s_new=0.30, psi={"T1": 0.8, "T2": 0.8}, upper=UPPER, min_share=NO_SHARE,
     )
     assert solution.status == "INFEASIBLE"
-    assert new_share_max({"T1": 6.0, "T2": 3.0, "NEW": 1.0}, 10, 0.8) == pytest.approx(0.28)
+    assert new_share_max({"T1": 6.0, "T2": 3.0, "NEW": 1.0}, 10, {"T1": 0.8, "T2": 0.8}, NO_SHARE) == pytest.approx(0.28)
 
 
 def test_plan_lp_slide_11_band_effect():
@@ -125,7 +128,7 @@ def test_plan_lp_slide_11_band_effect():
         last={"T1": 6.0, "T2": 3.0, "NEW": 1.0},
         watch={"T1": 6, "T2": 5, "NEW": 3},
         pay={"T1": 5, "T2": 4, "NEW": 3},
-        total=10, budget=45, s_new=0.15, psi=0.9,
+        total=10, budget=45, s_new=0.15, psi={"T1": 0.9, "T2": 0.9}, upper=UPPER, min_share=NO_SHARE,
     )
     assert solution.status == "OPTIMAL"
     assert solution.impressions == pytest.approx({"T1": 5.8, "T2": 2.7, "NEW": 1.5})
@@ -138,3 +141,26 @@ def test_forecast_topup_slide_10():
 
     topup_20 = forecast_topup({"T1": 5.6, "T2": 2.4, "NEW": 2.0}, last, [("T1", 30.0, 27.0)])
     assert topup_20 == pytest.approx(0)
+
+
+def test_plan_lp_share_floor_holds_tier_above_its_band():
+    solution = solve_plan(
+        last={"T1": 6.0, "T2": 3.0, "NEW": 1.0},
+        watch={"T1": 6, "T2": 5, "NEW": 3},
+        pay={"T1": 5, "T2": 4, "NEW": 3},
+        total=10, budget=45, s_new=0.20, psi={"T1": 0.8, "T2": 0.8}, upper=UPPER, min_share={"T1": 0.0, "T2": 0.30},
+    )
+    assert solution.status == "OPTIMAL"
+    assert solution.impressions == pytest.approx({"T1": 5.0, "T2": 3.0, "NEW": 2.0})
+    assert new_share_max({"T1": 6.0, "T2": 3.0, "NEW": 1.0}, 10, {"T1": 0.8, "T2": 0.8},
+                         {"T1": 0.0, "T2": 0.30}) == pytest.approx(0.22)
+
+
+def test_plan_lp_share_floor_above_upper_band_is_infeasible():
+    solution = solve_plan(
+        last={"T1": 6.0, "T2": 3.0, "NEW": 1.0},
+        watch={"T1": 6, "T2": 5, "NEW": 3},
+        pay={"T1": 5, "T2": 4, "NEW": 3},
+        total=10, budget=45, s_new=0.10, psi={"T1": 0.8, "T2": 0.8}, upper=UPPER, min_share={"T1": 0.0, "T2": 0.40},
+    )
+    assert solution.status == "INFEASIBLE"

@@ -1,5 +1,6 @@
 """HTTP API of the DSS. The demo user is chosen in the UI and sent as the X-User header."""
 import csv
+from typing import Literal
 import io
 from datetime import timedelta
 
@@ -10,7 +11,7 @@ from pydantic import BaseModel, Field
 from . import etl, months, world
 from .bootstrap import create_policy
 from .db import app_db, rows, run_query, source_mysql, warehouse
-from .exposure import (PlanError, baseline, create_plan, goal_seek_psi, goal_seek_s_new, planned_impressions, plans,
+from .exposure import (PlanError, baseline_with_limit, create_plan, goal_seek_psi, goal_seek_s_new, planned_impressions, plans,
                        review, what_if)
 from .payout import RunError, create_runs, pay, rerun
 from .snapshot import approved_run_id, create_snapshot
@@ -145,7 +146,15 @@ class PolicyIn(BaseModel):
     cr_low_ratio: float = Field(ge=0, le=1)
     cr_high_ratio: float = Field(ge=0, le=1)
     topup_tolerance: float = Field(ge=0, le=1)
-    psi: float = Field(ge=0, le=1)
+    psi_t1: float = Field(ge=0, le=1)
+    psi_t2: float = Field(ge=0, le=1)
+    psi_t3: float = Field(ge=0, le=1)
+    upper_band_t1: float = Field(ge=1)
+    upper_band_t2: float = Field(ge=1)
+    upper_band_t3: float = Field(ge=1)
+    min_share_t1: float = Field(0.0, ge=0, le=1)
+    min_share_t2: float = Field(0.0, ge=0, le=1)
+    min_share_t3: float = Field(0.0, ge=0, le=1)
     s_new: float = Field(ge=0, le=1)
 
 
@@ -290,12 +299,12 @@ MODELS = [
      "decisions": ["x_s: impressions (millions) planned for segment s in NEW, T1, T2, T3"],
      "objective": "Maximise watch time sum_s w_s x_s.",
      "constraints": ["sum_s x_s = T", "sum_s p_s x_s <= B", "x_NEW >= s_new T",
-                     "psi L_s <= x_s <= 1.2 L_s for s in T1, T2, T3"],
+                     "max(psi_s L_s, min_share_s T) <= x_s <= upper_band_s L_s for s in T1, T2, T3"],
      "inputs": ["L_s, w_s, p_s of the base month (Q12, Q13)", "T: capacity forecast of the plan month (Q13)",
                 "protected creators' merit and pay for the forecast top-up"],
-     "parameters": ["psi", "s_new", "fund_vnd", "reserve_ratio", "floor_ratio"],
+     "parameters": ["psi_t1..t3", "upper_band_t1..t3", "min_share_t1..t3", "s_new", "fund_vnd", "reserve_ratio", "floor_ratio"],
      "outputs": ["exposure_plan", "dss_exposure_plan_segment"],
-     "model_management": ["what-if sweep over s_new and psi", "goal-seek psi for a segment change target",
+     "model_management": ["what-if sweep over s_new and psi", "goal-seek the largest psi of one tier within a watch-time loss limit",
                           "goal-seek the largest s_new without forecast top-up"]},
 ]
 
@@ -313,8 +322,8 @@ def _plan_error(func, *args):
 
 
 @app.get("/api/exposure/{month_key}/baseline")
-def exposure_baseline(month_key: int, psi: float = 0.8):
-    return _plan_error(baseline, month_key, psi)
+def exposure_baseline(month_key: int, policy_id: str, policy_version: int):
+    return _plan_error(baseline_with_limit, month_key, policy_id, policy_version)
 
 
 class PlanIn(BaseModel):
@@ -340,7 +349,7 @@ def exposure_review(month_key: int):
 
 class SweepIn(PlanIn):
     s_new_values: list[float] = Field(min_length=1, max_length=200)
-    psi_values: list[float] = Field(min_length=1, max_length=50)
+    psi_values: list[float | None] = Field(min_length=1, max_length=50)
 
 
 @app.post("/api/exposure/sweep")
@@ -350,25 +359,24 @@ def post_sweep(body: SweepIn):
 
 class SeekPsiIn(PlanIn):
     s_new: float = Field(ge=0, le=1)
-    segment: str
-    min_change: float = Field(ge=-1)
+    segment: Literal["T1", "T2", "T3"]
+    max_watch_loss: float = Field(ge=0, le=1)
 
 
 @app.post("/api/exposure/seek-psi")
 def post_seek_psi(body: SeekPsiIn):
-    return _plan_error(goal_seek_psi, body.month_key, body.policy_id, body.policy_version, body.s_new, body.segment,
-                       body.min_change)
+    return _plan_error(goal_seek_psi, body.month_key, body.policy_id, body.policy_version, body.s_new,
+                       body.segment, body.max_watch_loss)
 
 
 class SeekSNewIn(PlanIn):
-    psi: float = Field(ge=0, le=1)
     max_topup_vnd: float = Field(0.0, ge=0)
     max_watch_loss: float | None = Field(None, ge=0, le=1)
 
 
 @app.post("/api/exposure/seek-s-new")
 def post_seek_s_new(body: SeekSNewIn):
-    return _plan_error(goal_seek_s_new, body.month_key, body.policy_id, body.policy_version, body.psi,
+    return _plan_error(goal_seek_s_new, body.month_key, body.policy_id, body.policy_version,
                        body.max_topup_vnd, body.max_watch_loss)
 
 

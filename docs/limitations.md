@@ -30,11 +30,13 @@ This document lists the known limitations of the current implementation. For eac
 
 ### 1.4 Plans swing to band edges
 
-**Limitation.** The Plan LP is linear, so its optimum lies at a vertex of the feasible region: segments with the highest watch time per impression go to the upper band (1.2 × last month) and the others to the lower band (ψ × last month).
+**Limitation.** The Plan LP is linear, so its optimum lies at a vertex of the feasible region: segments with the highest watch time per impression go to the upper band (`upper_band_ratio` × last month, 1.2 by default) and the others to the lower band (ψ_s × last month).
 
 **Impact.** From one month to the next, a segment can jump between +20% and −20% of its traffic, which is hard to explain to creators and amplifies tier drift (§3.2).
 
-**Remedy.** Add a penalty on the change against last month (or against last month's plan) to the objective, use narrower bands, or add a constraint that limits the change of each segment between consecutive plans.
+Because the lower band is relative to last month, a tier held at its lower band every month compounds its loss: 0.8^6 ≈ 26% of its traffic remains after six months.
+
+**Remedy.** The per-tier minimum share σ_s (constraint C5) bounds this loss: it is relative to the month's total traffic and does not compound. Further options are a penalty on the change against last month in the objective, narrower per-tier bands, or a multi-month plan with a cumulative share per tier, which would let the model choose the months in which the tiers with low watch time receive more traffic.
 
 ### 1.5 Goal-seek on s_new with a zero top-up target is often unreachable
 

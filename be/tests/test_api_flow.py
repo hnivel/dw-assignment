@@ -92,11 +92,11 @@ def test_monthly_cycle(api, policy):
 
 def test_model_management(api, policy):
     ref = {"month_key": MONTH, "policy_id": policy["policy_id"], "policy_version": policy["version"]}
-    sweep = api.post("/api/exposure/sweep", json=ref | {"s_new_values": [0.05, 0.1, 0.99], "psi_values": [0.8]}).json()
+    sweep = api.post("/api/exposure/sweep", json=ref | {"s_new_values": [0.05, 0.1, 0.99], "psi_values": [None]}).json()
     assert [row["feasible"] for row in sweep] == [True, True, False]
-    seek = api.post("/api/exposure/seek-psi", json=ref | {"s_new": 0.1, "segment": "T2", "min_change": -0.2})
+    seek = api.post("/api/exposure/seek-psi", json=ref | {"s_new": 0.1, "segment": "T3", "max_watch_loss": 0.05})
     assert seek.status_code == 200 and seek.json()["feasible"]
-    seek = api.post("/api/exposure/seek-s-new", json=ref | {"psi": 0.8, "max_topup_vnd": 1e12})
+    seek = api.post("/api/exposure/seek-s-new", json=ref | {"max_topup_vnd": 1e12})
     assert seek.status_code == 200 and seek.json()["s_new"] > 0
     assert {m["name"] for m in api.get("/api/models").json()} == {"Pay LP", "B1 keep rates", "B2 uniform scaling", "Plan LP"}
 

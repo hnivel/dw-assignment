@@ -149,5 +149,6 @@ The main limitations are: the Plan assumes that views scale proportionally with 
 | [docs/api.md](docs/api.md) | Every HTTP endpoint with role, request and response |
 | [docs/user-guide.md](docs/user-guide.md) | Page-by-page guide for each role and the meaning of every figure |
 | [docs/limitations.md](docs/limitations.md) | Known limitations, impact and remedies |
+| [docs/related-work.md](docs/related-work.md) | Payout programs of existing platforms and research on fair exposure, compared with the two models |
 | [dw-schema.md](dw-schema.md) | Warehouse and application schema 1.3 and the SQL of every query |
 | [creator-resource-allocation-dss-spec-v2.md](creator-resource-allocation-dss-spec-v2.md) | Specification v2 |

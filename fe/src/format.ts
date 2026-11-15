@@ -76,15 +76,26 @@ export const isNumeric = (kind: Kind) => ['vnd', 'vndShort', 'change', 'share', 
 export const monthName = (monthKey: number) =>
   new Date(Math.floor(monthKey / 100), (monthKey % 100) - 1, 1).toLocaleString('en-GB', { month: 'long', year: 'numeric' })
 
-export type PolicyField = { key: string; title: string; percent?: boolean; step: number }
+export type PolicyField = { key: string; title: string; percent?: boolean; step: number; min?: number; max?: number }
 
 export const PLAN_POLICY: PolicyField[] = [
   { key: 'fund_vnd', title: 'Monthly fund (VND)', step: 100_000_000 },
   { key: 'reserve_ratio', title: 'Held back for late fraud', percent: true, step: 1 },
   { key: 'floor_ratio', title: 'Protected creators keep at least', percent: true, step: 1 },
-  { key: 'psi', title: 'Minimum share kept by established tiers', percent: true, step: 5 },
   { key: 's_new', title: 'Minimum share for new creators', percent: true, step: 1 },
 ]
+
+export const TIERS = ['T1', 'T2', 'T3']
+
+export const TIER_BAND_COLUMNS = [
+  { prefix: 'psi', title: 'Keeps at least, of last month', step: 5 },
+  { prefix: 'upper_band', title: 'Reaches at most, of last month', step: 5, min: 100, max: 300 },
+  { prefix: 'min_share', title: 'Minimum share of all traffic', step: 1 },
+]
+
+export const TIER_BANDS: PolicyField[] = TIERS.flatMap((tier) => TIER_BAND_COLUMNS.map((c) => ({
+  key: `${c.prefix}_${tier.toLowerCase()}`, title: `${tier} ${c.title}`, percent: true, step: c.step, min: c.min, max: c.max,
+})))
 
 export const PAYOUT_RULES: PolicyField[] = [
   { key: 'min_videos', title: 'Videos per month to count as active', step: 1 },
