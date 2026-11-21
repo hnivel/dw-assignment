@@ -157,8 +157,7 @@
                 \text{s.t. } & \textstyle\sum_s x_s = T && \text{C1 traffic} \\
                 & x_{\mathrm{NEW}} \ge d_{\min}\, N_{\mathrm{NEW}} && \text{C2 opportunity} \\
                 & \max(\psi_s L_s, \sigma_s T) \le x_s \le \upsilon_s L_s && \text{C3 stability} \\
-                & \textstyle\sum_s p_s x_s + \sum_{i \in P} u_i \le B_t && \text{C4 budget} \\
-                & u_i \ge F_i - m_i\, x_{T1}/L_{T1},\ u_i \ge 0 && \text{C5 top-up} \\
+                & \textstyle\sum_s p_s x_s \le B_t && \text{C4 budget} \\
                 & x_s \ge 0, \quad s \in \{\mathrm{NEW}, T1, T2, T3\}
             \end{align*}
         \end{column}
@@ -167,12 +166,11 @@
             \begin{tabular}{@{}lp{0.72\textwidth}@{}}
                 \toprule
                 $x_s$ & impressions of segment $s$ (decision) \\
-                $u_i$ & forecast top-up of protected creator $i$ \\
                 $w_s$ & watch time per impression last month \\
                 $p_s$ & pay per impression at current RPM \\
                 $L_s$ & last month's impressions \\
                 $T$ & capacity forecast of this month \\
-                $m_i$ & last month's merit pay of creator $i$ \\
+                $B_t$ & budget, with last month's reserve \\
                 $\psi_s, \upsilon_s$ & lower and upper band per tier \\
                 $\sigma_s$ & minimum share of $T$ per tier \\
                 $d_{\min}$ & impressions per NEW creator \\
@@ -195,10 +193,10 @@
         \toprule
         \textbf{Kind} & \textbf{Parameters} \\
         \midrule
-        Decision variables & $x_{\mathrm{NEW}}, x_{T1}, x_{T2}, x_{T3}$; auxiliary $u_i$ (determined by $x_{T1}$) \\
+        Decision variables & $x_{\mathrm{NEW}}, x_{T1}, x_{T2}, x_{T3}$ \\
         Policy (set by people) & $d_{\min}$, $\psi_s$, $\upsilon_s$, $\sigma_s$, floor ratio $0.9$, reserve $\rho$ \\
         Input from Finance & $\mathit{Fund}_t$ \\
-        From the warehouse & $w_s$, $p_s$, $L_s$, $T$, $N_{\mathrm{NEW}}$, $F_i$, $m_i$, $B_t$ \\
+        From the warehouse & $w_s$, $p_s$, $L_s$, $T$, $N_{\mathrm{NEW}}$, $B_t$; $F_i$ and merit for the forecast top-up \\
         Derived and displayed & $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T$, $s_{\mathrm{new}}^{\max}$ \\
         \bottomrule
     \end{tabular}
@@ -208,7 +206,7 @@
         \item \textbf{$d_{\min}$ instead of a share.} The decision maker thinks in impressions per new creator, the dose that overcomes the cold start; $d_{\min}$ is set from experience, not by a model, and $N_{\mathrm{NEW}}$ is queried from the warehouse at month start.
         \item \textbf{Per-tier bands $\psi_s, \upsilon_s$.} Each tier can receive its own protection.
         \item \textbf{Share floor $\sigma_s$.} A band relative to last month compounds ($0.8^6 \approx 26\%$ after six months at the lower band); a share of $T$ does not.
-        \item \textbf{Top-up inside the budget (C4, C5).} A plan that cuts Tier 1 traffic is charged the top-up it will cause, so the budget is not exceeded after the month.
+        \item \textbf{Forecast top-up reported, not constrained.} The plan shows the top-up that its Tier 1 traffic implies; the Approver judges it. Charging it to C4 was tested and set aside (Evaluation).
     \end{itemize}
 \end{frame}
 

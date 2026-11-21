@@ -31,20 +31,20 @@
         \textbf{Month} & \textbf{Gate} & \textbf{DSS} & \textbf{B2 same cut} & \textbf{B1 keep rates} & \textbf{Below floor (DSS / B2 / B1)} \\
         \midrule
         January & PASS & 100.00\% & 100.00\% & 98.03\% & 0 / 0 / 0 \\
-        February (Tet) & PASS & 100.00\% & 100.00\% & \alert{131.85\%} & 0 / \alert{50} / \alert{10} \\
-        March & PASS & 100.00\% & 100.00\% & 90.71\% & 0 / \alert{54} / \alert{70} \\
-        April & PASS & 100.00\% & 100.00\% & 98.26\% & 0 / \alert{89} / \alert{93} \\
-        May & PASS & 100.00\% & 100.00\% & 98.23\% & 0 / \alert{39} / \alert{41} \\
+        February (Tet) & PASS & 100.00\% & 100.00\% & \alert{126.58\%} & 0 / \alert{42} / \alert{10} \\
+        March & PASS & 100.00\% & 100.00\% & 91.86\% & 0 / \alert{48} / \alert{62} \\
+        April & PASS & 100.00\% & 100.00\% & 98.11\% & 0 / \alert{79} / \alert{82} \\
+        May & PASS & 100.00\% & 100.00\% & 99.56\% & 0 / \alert{53} / \alert{54} \\
         \bottomrule
     \end{tabular}
 
     \vspace{0.3cm}
     \begin{alertblock}{Finding}
-        In every month the DSS spends exactly the budget and leaves no protected creator below the floor. Keeping last month's rates overspends or underspends; a uniform cut breaks between 39 and 89 floors. January has no protected creators, because nobody was paid in December.
+        In every month the DSS spends exactly the budget and leaves no protected creator below the floor. Keeping last month's rates overspends or underspends; a uniform cut breaks between 42 and 79 floors. January has no protected creators, because nobody was paid in December. From February the budget is 5.0 bn VND, because last month's reserve of 200 M VND is added.
     \end{alertblock}
 
     \vspace{0.1cm}
-    \scriptsize Bootstrap output of the model version before the specification update (floor $= 0.9 \times$ last month's pay, $B = 4.8$ bn VND); to be recomputed with the updated code.
+    \scriptsize Bootstrap with 2,000 creators: floor $= 0.9 \times$ mean pay of the last three months, $B_t$ with the reserve carried in, $d_{\min} = 500{,}000$.
 \end{frame}
 
 %---------------------------------------------------------
@@ -64,7 +64,7 @@
                     yticklabel style={/pgf/number format/1000 sep={,}},
                 ]
                     \addplot[fill=gray!40] coordinates {(ENT,9588) (MUSIC,10909) (GEN,9091) (EDU,10909)};
-                    \addplot[fill=BKTemplate] coordinates {(ENT,6486) (MUSIC,7641) (GEN,6150) (EDU,10040)};
+                    \addplot[fill=BKTemplate] coordinates {(ENT,6883) (MUSIC,8369) (GEN,6526) (EDU,9972)};
                     \legend{January (approved), February (DSS)}
                 \end{axis}
             \end{tikzpicture}
@@ -72,10 +72,10 @@
         \begin{column}{0.45\textwidth}
             \small
             \begin{itemize}
-                \item At January's rates, February would cost \alert{131.85\%} of the budget.
-                \item A uniform cut leaves \alert{50} protected creators below the floor.
-                \item The DSS pays exactly 100\% with \textbf{0} below the floor: Entertainment falls from 9,588 to 6,486 VND ($-32\%$, the largest change), while Education stays close to January (10,040 VND).
-                \item Top-up: 189 M VND (3.9\% of the budget); 96.1\% of pay is earned on views.
+                \item At January's rates, February would cost \alert{126.58\%} of the 5.0 bn VND budget.
+                \item A uniform cut leaves \alert{42} protected creators below the floor.
+                \item The DSS pays exactly 100\% with \textbf{0} below the floor: Entertainment and General fall most ($-28.2\%$; ENT from 9,588 to 6,883 VND), while Education stays close to January (9,972 VND).
+                \item Top-up: about 141 M VND (2.8\% of pay); the rest is earned on views.
             \end{itemize}
         \end{column}
     \end{columns}
@@ -87,7 +87,7 @@
         \begin{column}{0.5\textwidth}
             \begin{block}{February plan: infeasible by design}
                 \small
-                The capacity forecast is $T = 1{,}621.0$ M impressions, about 30\% above January (1,245.1 M). Priced at January's pay per impression, even the cheapest feasible plan exceeds the budget unless $\psi \le 0.64$ (approximately). The DSS reports the reason instead of an opaque solver status; February runs on organic traffic.
+                The capacity forecast is $T = 1{,}621.0$ M impressions, about 30\% above January (1,245.1 M). Priced at January's pay per impression, even the cheapest feasible plan exceeds the budget unless $\psi$ is set well below the default. The DSS reports the reason instead of an opaque solver status; February runs on organic traffic.
             \end{block}
         \end{column}
         \begin{column}{0.46\textwidth}
@@ -95,8 +95,10 @@
                 \small
                 \begin{tabular}{@{}lr@{}}
                     Capacity $T$ & 1,664.3 M \\
-                    NEW share last month & 10.0\% \\
-                    $s_{\mathrm{new}}^{\max}$ at $\psi = 0.8$ & 31.1\% \\
+                    NEW share last month & 10.3\% \\
+                    NEW creators $N_{\mathrm{NEW}}$ & 341 \\
+                    $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T$ & 10.2\% \\
+                    $s_{\mathrm{new}}^{\max}$ at $\psi = 0.8$ & 31.4\% \\
                 \end{tabular}
             \end{block}
         \end{column}
@@ -105,6 +107,32 @@
     \vspace{0.3cm}
     \small
     \textbf{Interpretation.} The Plan LP prices traffic at last month's rates, whereas the Pay LP lowers the rates after a surge. A surge month therefore needs a lower $\psi$ by policy or a budget constraint that anticipates the rate cut. The reproduction test (May rerun: 2,530 creators, 0 VND difference) confirms that every result is traceable.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Open gap: the Plan LP does not pay for the top-up it causes}
+    \small
+    \textbf{Gap.} C4 prices this month's traffic $T$ at last month's pay per impression $p_s$, and the forecast top-up is only reported. When the budget binds, the plan cuts the expensive Tier 1 traffic; the Pay LP then finances the resulting top-up by lowering every rate.
+
+    \vspace{0.15cm}
+    \scriptsize
+    \begin{tabular}{@{}lccccc@{}}
+        \toprule
+        \textbf{April 2026, same inputs} & \textbf{NEW share} & \textbf{T1} & \textbf{T2, T3} & \textbf{Forecast top-up} & \textbf{Watch time} \\
+        \midrule
+        Current: top-up reported & 12.3\% & $-14\%$ & $+20\%$ & 222 M (actual Pay: 393 M) & 34,406 \\
+        Tested: top-up inside C4 ($u_i \ge F_i - m_i x_{T1}/L_{T1}$) & \alert{21.5\%} & $+4\%$ & $-20\%$ & 58 M & 33,898 \\
+        Tested: plus $x_{\mathrm{NEW}} \le 2\, s_{\mathrm{new}} T$ & \multicolumn{5}{c}{\alert{infeasible}} \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.15cm}
+    \small
+    \begin{itemize}
+        \item \textbf{Why the tests fail.} Watch time per VND is almost equal across segments (6.8 to 7.0 s per VND), because pay follows views. Once the budget binds, the leftover traffic goes to the segment that is cheapest per impression and has no upper bound: NEW. Capping NEW leaves no place for that traffic.
+        \item \textbf{Decision.} Keep the forecast top-up reported; the Approver judges it before approving the plan.
+        \item \textbf{Direction.} Anticipate the rate cut in C4 (for example, scale $p_s$ by $\sum_s L_s / T$) or plan several months jointly.
+    \end{itemize}
 \end{frame}
 
 %---------------------------------------------------------
