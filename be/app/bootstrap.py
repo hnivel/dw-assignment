@@ -24,7 +24,8 @@ USERS = [
 DEFAULT_POLICY = dict(fund_vnd=5_000_000_000, reserve_ratio=0.04, floor_ratio=0.9, min_videos=8, edu_multiplier=1.2,
                       rpm_min_vnd=5_000, bonus_max_ratio=0.2, cr_low_ratio=0.3, cr_high_ratio=0.7, topup_tolerance=0.01,
                       psi_t1=0.8, psi_t2=0.8, psi_t3=0.8, upper_band_t1=1.2, upper_band_t2=1.2, upper_band_t3=1.2,
-                      min_share_t1=0.0, min_share_t2=0.0, min_share_t3=0.0, s_new=0.10)
+                      min_share_t1=0.0, min_share_t2=0.0, min_share_t3=0.0,
+                      d_min=500_000)
 
 
 def reset_schemas() -> None:
@@ -80,7 +81,7 @@ def report(month_key: int, snapshot: dict, run_ids: list[str], simulated: dict, 
     new_share = impressions["NEW"] / sum(impressions.values())
     line = [f"{month_key}: gate {'PASS' if snapshot['dq_passed'] else 'FAIL'}", f"NEW share {new_share:.1%}"]
     if plan:
-        line.append(f"plan {plan['solver_status']} s_new_max {plan['s_new_max']:.1%}")
+        line.append(f"plan {plan['solver_status']} s_new {plan['s_new']:.1%} s_new_max {plan['s_new_max']:.1%}")
     for run_id, name in zip(run_ids, ("DSS", "B2", "B1")):
         line.append(f"{name} budget {kpis.get((run_id, 'budget_accuracy'), 0):.2%} "
                     f"below floor {kpis.get((run_id, 'floor_violations'), 0):.0f}")
@@ -118,7 +119,8 @@ def main() -> None:
         base = baseline_with_limit(open_month, f"POL-{open_month}", 1)
         last = {r["segment_code"]: float(r["last_impressions_m"]) for r in base}
         print(f"{open_month} baseline: NEW share {last['NEW'] / sum(last.values()):.1%}, "
-              f"T {base[0]['total_impressions_m']:.1f}M, s_new_max {base[0]['s_new_max']:.1%}")
+              f"T {base[0]['total_impressions_m']:.1f}M, N_NEW {base[0]['new_creators']}, s_new {base[0]['s_new']:.1%}, "
+              f"s_new_max {base[0]['s_new_max']:.1%}")
     print("Done. Open months:", month_keys[args.history:])
 
 

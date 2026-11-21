@@ -82,7 +82,7 @@ export const PLAN_POLICY: PolicyField[] = [
   { key: 'fund_vnd', title: 'Monthly fund (VND)', step: 100_000_000 },
   { key: 'reserve_ratio', title: 'Held back for late fraud', percent: true, step: 1 },
   { key: 'floor_ratio', title: 'Protected creators keep at least', percent: true, step: 1 },
-  { key: 's_new', title: 'Minimum share for new creators', percent: true, step: 1 },
+  { key: 'd_min', title: 'Impressions per new creator (d_min)', step: 50_000 },
 ]
 
 export const TIERS = ['T1', 'T2', 'T3']

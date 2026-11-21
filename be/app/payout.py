@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from . import months
 from .db import app_db, rows, run_query, source_mysql, warehouse
-from .snapshot import approved_run_id
+from .snapshot import approved_run_id, reserve_carry_in
 from .solver import CATEGORIES, largest_remainder, solve_pay
 from .workflow import WorkflowError, log_change
 
@@ -37,8 +37,10 @@ def _load(conn, ch, snapshot_id: str, policy_id: str, policy_version: int) -> di
         "cr_high": float(policy["cr_high_ratio"]), "min_videos": policy["min_videos"],
         "floor_ratio": float(policy["floor_ratio"]),
     })
+    reserve_in = reserve_carry_in(conn, snapshot["month_key"])
     return {
         "month_key": snapshot["month_key"], "policy": policy,
+        "reserve_in": reserve_in, "budget": float(policy["distributable_vnd"]) + reserve_in,
         "inputs": sorted(inputs, key=lambda r: (r["creator_id"], r["category_code"])),
         "rates_prev": {c: FIRST_MONTH_RPM_VND for c in CATEGORIES} | {
             r["category_code"]: float(r["rpm_prev_vnd"]) for r in prev_rate_rows},
@@ -50,7 +52,7 @@ def _load(conn, ch, snapshot_id: str, policy_id: str, policy_version: int) -> di
 def _solve(scenario: str, data: dict) -> dict:
     """Every creator of the snapshot receives a_i, eligible or not, so all a_i count inside B and the file sums to B."""
     policy, rates_prev = data["policy"], data["rates_prev"]
-    budget = float(policy["distributable_vnd"])
+    budget = data["budget"]
     adjustment_total = sum(data["adjustments"].values())
     views: dict[str, float] = {}
     protected: dict[str, tuple[dict[str, float], float, float]] = {}
@@ -92,7 +94,7 @@ def _pay_amounts(data: dict, solution: dict) -> dict:
         pay = merit.get(cid, 0.0) + topups.get(cid, 0.0) + adjustments.get(cid, 0)
         # LP solutions sit on the floor up to solver precision; rounding down would read as a floor violation.
         exact[cid] = floor[cid] if cid in floor and floor[cid] - 0.01 < pay < floor[cid] else pay
-    target = round(float(data["policy"]["distributable_vnd"])) if solution.get("budget_bound") else round(sum(exact.values()))
+    target = round(data["budget"]) if solution.get("budget_bound") else round(sum(exact.values()))
     return {"merit": merit, "floor": floor, "pay": largest_remainder(exact, target)}
 
 
@@ -100,6 +102,7 @@ def create_runs(snapshot_id: str, policy_id: str, policy_version: int, user_id: 
     ch = warehouse()
     with app_db() as conn:
         data = _load(conn, ch, snapshot_id, policy_id, policy_version)
+        _check_floors_within_budget(data)
         month_key = data["month_key"]
         adjustment_total = sum(data["adjustments"].values())
         run_ids = []
@@ -109,16 +112,24 @@ def create_runs(snapshot_id: str, policy_id: str, policy_version: int, user_id: 
             solution = _solve(scenario, data)
             conn.execute(
                 "INSERT INTO payout_run (run_id, snapshot_id, month_key, policy_id, policy_version, scenario, "
-                "solver_status, stage1_topup_vnd, stage2_max_rpm_change, adjustment_total_vnd, solve_time_ms, created_by) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                "solver_status, stage1_topup_vnd, stage2_max_rpm_change, adjustment_total_vnd, budget_vnd, reserve_in_vnd, "
+                "solve_time_ms, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (run_id, snapshot_id, month_key, policy_id, policy_version, scenario, solution["status"],
                  solution.get("stage1_topup"), solution.get("max_rpm_change"), adjustment_total,
+                 round(data["budget"]), round(data["reserve_in"]),
                  int((time.monotonic() - began) * 1000), user_id))
             if solution["status"] != "INFEASIBLE":
                 _write_results(ch, run_id, data, solution)
-                run_query(ch, "Q4", {"run_id": run_id, "distributable_vnd": float(data["policy"]["distributable_vnd"])})
+                run_query(ch, "Q4", {"run_id": run_id, "distributable_vnd": data["budget"]})
             run_ids.append(run_id)
     return run_ids
+
+
+def _check_floors_within_budget(data: dict) -> None:
+    floors = {r["creator_id"]: float(r["floor_vnd"]) for r in data["inputs"] if r["is_protected"] and r["is_eligible"]}
+    if sum(floors.values()) > data["budget"]:
+        raise RunError(f"The floors of the {len(floors)} protected creators add up to {sum(floors.values()):,.0f} VND, "
+                       f"more than the budget of {data['budget']:,.0f} VND. Lower the floor ratio or raise the fund.")
 
 
 def _next_run_id(conn, month_key: int) -> str:

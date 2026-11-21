@@ -643,6 +643,7 @@ CREATE TABLE mart_creator_month
     impressions              UInt64,
     watch_ms                 UInt64,
     payout_prev_vnd          Nullable(Decimal(18,0)),  -- NULL = no payout last month
+    payout_avg3_vnd          Nullable(Decimal(18,0)),  -- mean payout of the last three months with a payout
     topup_prev_vnd           Nullable(Decimal(18,0)),
     carry_in_vnd             Decimal(18,0),
     audit_adjustment_vnd     Decimal(18,0),         -- a_i: earlier paid days whose audit changed by tau (Q8)

@@ -11,8 +11,8 @@ from pydantic import BaseModel, Field
 from . import etl, months, world
 from .bootstrap import create_policy
 from .db import app_db, rows, run_query, source_mysql, warehouse
-from .exposure import (PlanError, baseline_with_limit, create_plan, goal_seek_psi, goal_seek_s_new, planned_impressions, plans,
-                       review, what_if)
+from .exposure import (PlanError, baseline_with_limit, budget_sensitivity, create_plan, goal_seek_psi, goal_seek_s_new,
+                       planned_impressions, plans, psi_status, review, what_if)
 from .payout import RunError, create_runs, pay, rerun
 from .snapshot import approved_run_id, create_snapshot
 from .workflow import WorkflowError, change_status
@@ -155,7 +155,7 @@ class PolicyIn(BaseModel):
     min_share_t1: float = Field(0.0, ge=0, le=1)
     min_share_t2: float = Field(0.0, ge=0, le=1)
     min_share_t3: float = Field(0.0, ge=0, le=1)
-    s_new: float = Field(ge=0, le=1)
+    d_min: float = Field(ge=0)
 
 
 @app.get("/api/policies")
@@ -302,9 +302,9 @@ MODELS = [
                      "max(psi_s L_s, min_share_s T) <= x_s <= upper_band_s L_s for s in T1, T2, T3"],
      "inputs": ["L_s, w_s, p_s of the base month (Q12, Q13)", "T: capacity forecast of the plan month (Q13)",
                 "protected creators' merit and pay for the forecast top-up"],
-     "parameters": ["psi_t1..t3", "upper_band_t1..t3", "min_share_t1..t3", "s_new", "fund_vnd", "reserve_ratio", "floor_ratio"],
+     "parameters": ["psi_t1..t3", "upper_band_t1..t3", "min_share_t1..t3", "d_min (s_new = d_min x N_NEW / T)", "fund_vnd", "reserve_ratio", "floor_ratio"],
      "outputs": ["exposure_plan", "dss_exposure_plan_segment"],
-     "model_management": ["what-if sweep over s_new and psi", "goal-seek the largest psi of one tier within a watch-time loss limit",
+     "model_management": ["what-if sweep over s_new and psi", "goal-seek the largest common psi within a watch-time loss limit", "per-tier psi status and price", "budget sensitivity (fund -> watch time)",
                           "goal-seek the largest s_new without forecast top-up"]},
 ]
 
@@ -359,14 +359,33 @@ def post_sweep(body: SweepIn):
 
 class SeekPsiIn(PlanIn):
     s_new: float = Field(ge=0, le=1)
-    segment: Literal["T1", "T2", "T3"]
     max_watch_loss: float = Field(ge=0, le=1)
 
 
 @app.post("/api/exposure/seek-psi")
 def post_seek_psi(body: SeekPsiIn):
     return _plan_error(goal_seek_psi, body.month_key, body.policy_id, body.policy_version, body.s_new,
-                       body.segment, body.max_watch_loss)
+                       body.max_watch_loss)
+
+
+class PsiStatusIn(PlanIn):
+    s_new: float = Field(ge=0, le=1)
+    psi: dict[Literal["T1", "T2", "T3"], float]
+
+
+@app.post("/api/exposure/psi-status")
+def post_psi_status(body: PsiStatusIn):
+    return _plan_error(psi_status, body.month_key, body.policy_id, body.policy_version, body.s_new, body.psi)
+
+
+class BudgetSweepIn(PlanIn):
+    s_new: float = Field(ge=0, le=1)
+    factors: list[float] = Field(min_length=1, max_length=50)
+
+
+@app.post("/api/exposure/budget-sweep")
+def post_budget_sweep(body: BudgetSweepIn):
+    return _plan_error(budget_sensitivity, body.month_key, body.policy_id, body.policy_version, body.s_new, body.factors)
 
 
 class SeekSNewIn(PlanIn):

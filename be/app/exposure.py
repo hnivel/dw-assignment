@@ -6,8 +6,8 @@ from decimal import Decimal
 
 from . import months
 from .db import app_db, run_query, warehouse
-from .modeling import PlanInputs, seek_psi, seek_s_new, sweep
-from .snapshot import approved_run_id
+from .modeling import PlanInputs, budget_sweep, common_psi, new_share_from_dose, seek_s_new, sweep, tier_status
+from .snapshot import approved_run_id, reserve_carry_in
 from .solver import forecast_topup, lower_bounds, new_share_max, solve_plan
 
 MILLION = 1_000_000
@@ -50,9 +50,16 @@ def baseline_with_limit(month_key: int, policy_id: str, policy_version: int) -> 
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
     base = baseline(month_key)
-    inputs = _plan_inputs(base, policy, protected=[])
+    inputs = _plan_inputs(base, policy, protected=[], budget_vnd=0.0)
     limit = new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share)
-    return [r | {"s_new_max": limit} for r in base]
+    n_new = new_creator_count(month_key)
+    s_new = new_share_from_dose(float(policy["d_min"]), n_new, inputs.total)
+    return [r | {"s_new_max": limit, "new_creators": n_new, "s_new": s_new} for r in base]
+
+
+def new_creator_count(month_key: int) -> int:
+    start, _ = months.bounds(month_key)
+    return int(run_query(warehouse(), "new_creators", {"month_start": start})[0][0]["new_creators"])
 
 
 def _policy(conn, policy_id: str, version: int) -> dict:
@@ -62,14 +69,15 @@ def _policy(conn, policy_id: str, version: int) -> dict:
     return policy
 
 
-def _plan_inputs(base: list[dict], policy: dict, protected: list[tuple[str, float, float]]) -> PlanInputs:
+def _plan_inputs(base: list[dict], policy: dict, protected: list[tuple[str, float, float]],
+                 budget_vnd: float) -> PlanInputs:
     psi, upper, min_share = tier_bands(policy)
     return PlanInputs(
         last={r["segment_code"]: float(r["last_impressions_m"]) for r in base},
         watch={r["segment_code"]: float(r["watch_s_per_impression"]) for r in base},
         pay={r["segment_code"]: float(r["pay_vnd_per_impression"]) for r in base},
         total=float(base[0]["total_impressions_m"]),
-        budget=float(policy["distributable_vnd"]) / MILLION,
+        budget=budget_vnd / MILLION,
         psi=psi, upper=upper, min_share=min_share,
         protected=protected,
     )
@@ -80,19 +88,21 @@ def _inputs(month_key: int, policy: dict) -> tuple[PlanInputs, list[dict]]:
     last = {r["segment_code"]: float(r["last_impressions_m"]) for r in base}
     with app_db() as conn:
         base_run = approved_run_id(conn, months.previous(month_key))
+        reserve_in = reserve_carry_in(conn, month_key)
     start, _ = months.bounds(month_key)
     floor_ratio = float(policy["floor_ratio"])
-    protected = [(r["segment_code"], r["merit_vnd"], floor_ratio * r["payout_vnd"])
+    protected = [(r["segment_code"], r["merit_vnd"], floor_ratio * r["avg3_payout_vnd"])
                  for r in run_query(warehouse(), "exposure_protected", {"run_id": base_run, "month_start": start})[0]
                  if last.get(r["segment_code"])]
-    return _plan_inputs(base, policy, protected), base
+    return _plan_inputs(base, policy, protected, float(policy["distributable_vnd"]) + reserve_in), base
 
 
 def create_plan(month_key: int, policy_id: str, policy_version: int, user_id: str) -> dict:
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
     inputs, base = _inputs(month_key, policy)
-    s_new = float(policy["s_new"])
+    n_new = new_creator_count(month_key)
+    s_new = new_share_from_dose(float(policy["d_min"]), n_new, inputs.total)
     s_new_max = new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share)
     began = time.monotonic()
     solution = solve_plan(inputs.last, inputs.watch, inputs.pay, inputs.total, inputs.budget, s_new, inputs.psi,
@@ -105,17 +115,19 @@ def create_plan(month_key: int, policy_id: str, policy_version: int, user_id: st
         n = conn.execute("SELECT count(*) AS n FROM exposure_plan WHERE month_key = %s", (month_key,)).fetchone()["n"]
         plan_id = f"EXP-{month_key}-{n + 1:02d}"
         conn.execute(
-            "INSERT INTO exposure_plan (plan_id, month_key, baseline_month_key, policy_id, policy_version, s_new, "
-            "total_impressions_m, s_new_max, distributable_vnd, solver_status, watch_time_s, forecast_topup_vnd, "
-            "solve_time_ms, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (plan_id, month_key, months.previous(month_key), policy_id, policy_version, s_new, inputs.total,
-             s_new_max, policy["distributable_vnd"], solution.status,
+            "INSERT INTO exposure_plan (plan_id, month_key, baseline_month_key, policy_id, policy_version, s_new, new_creators, "
+            "total_impressions_m, s_new_max, distributable_vnd, reserve_in_vnd, solver_status, watch_time_s, "
+            "forecast_topup_vnd, solve_time_ms, created_by) "
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (plan_id, month_key, months.previous(month_key), policy_id, policy_version, s_new, n_new, inputs.total,
+             s_new_max, round(inputs.budget * MILLION), round(inputs.budget * MILLION - float(policy["distributable_vnd"])),
+             solution.status,
              solution.watch_time * MILLION if optimal else None, round(topup) if optimal else None, solve_ms, user_id))
     if optimal:
         _write_segments(plan_id, inputs, solution.impressions, float(policy["floor_ratio"]))
     return {"plan_id": plan_id, "solver_status": solution.status, "impressions_m": solution.impressions,
             "watch_time_s": solution.watch_time * MILLION, "forecast_topup_vnd": topup,
-            "total_impressions_m": inputs.total, "s_new_max": s_new_max}
+            "total_impressions_m": inputs.total, "s_new": s_new, "new_creators": n_new, "s_new_max": s_new_max}
 
 
 def _write_segments(plan_id: str, inputs: PlanInputs, planned: dict, floor_ratio: float) -> None:
@@ -146,11 +158,27 @@ def what_if(month_key: int, policy_id: str, policy_version: int, s_new_values: l
     return sweep(_inputs(month_key, policy)[0], s_new_values, psi_values)
 
 
-def goal_seek_psi(month_key: int, policy_id: str, policy_version: int, s_new: float, segment: str,
+def goal_seek_psi(month_key: int, policy_id: str, policy_version: int, s_new: float,
                   max_watch_loss: float) -> dict | None:
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
-    return seek_psi(_inputs(month_key, policy)[0], s_new, segment, max_watch_loss)
+    return common_psi(_inputs(month_key, policy)[0], s_new, max_watch_loss)
+
+
+def psi_status(month_key: int, policy_id: str, policy_version: int, s_new: float, psi: dict[str, float]) -> dict:
+    with app_db() as conn:
+        policy = _policy(conn, policy_id, policy_version)
+    return tier_status(_inputs(month_key, policy)[0], s_new, psi)
+
+
+def budget_sensitivity(month_key: int, policy_id: str, policy_version: int, s_new: float,
+                       factors: list[float]) -> list[dict]:
+    """Optimal watch time when the budget B_t is scaled by each factor; budgets reported in VND."""
+    with app_db() as conn:
+        policy = _policy(conn, policy_id, policy_version)
+    inputs = _inputs(month_key, policy)[0]
+    rows = budget_sweep(inputs, s_new, [inputs.budget * f for f in factors])
+    return [r | {"budget_vnd": r["budget"] * MILLION, "factor": f} for r, f in zip(rows, factors)]
 
 
 def goal_seek_s_new(month_key: int, policy_id: str, policy_version: int, max_topup_vnd: float = 0.0,

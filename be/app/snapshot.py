@@ -12,6 +12,15 @@ def approved_run_id(conn, month_key: int) -> str:
     return row["run_id"] if row else ""
 
 
+def reserve_carry_in(conn, month_key: int) -> float:
+    """Reserve held back from last month's fund (rho x fund of the policy of its approved run); 0 without one."""
+    row = conn.execute("SELECT p.fund_vnd * p.reserve_ratio AS reserve FROM payout_run AS r "
+                       "JOIN policy AS p ON p.policy_id = r.policy_id AND p.version = r.policy_version "
+                       "WHERE r.month_key = %s AND r.status IN ('APPROVED', 'PAID')",
+                       (months.previous(month_key),)).fetchone()
+    return float(row["reserve"]) if row else 0.0
+
+
 def create_snapshot(month_key: int, user_id: str, tau: datetime | None = None) -> dict:
     start, end = months.bounds(month_key)
     tau = tau or months.default_tau(month_key)

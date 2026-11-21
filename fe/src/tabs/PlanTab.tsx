@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { App, Button, Col, Collapse, Form, InputNumber, Row as GridRow, Select, Space } from 'antd'
-import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
 import { format, monthName, PAYOUT_RULES, PLAN_POLICY, SEGMENTS, TIER_BAND_COLUMNS, TIER_BANDS, TIERS, type PolicyField } from '../format'
@@ -15,7 +15,13 @@ type Outcome = {
 }
 
 const SWEEP_SHARES = Array.from({ length: 26 }, (_, i) => i / 50)
-const BANDS = [0.8, 0.9]
+const PSI_GRID = Array.from({ length: 21 }, (_, i) => i / 20)
+const BUDGET_FACTORS = Array.from({ length: 9 }, (_, i) => 0.8 + i * 0.05)
+
+type CommonPsi = { psi: number; psi_max: number; watch_loss: number }
+type TierState = { segment: string; state: 'free' | 'binding' | 'infeasible'; price: number | null; change: number | null }
+type PsiStatus = { feasible: boolean; watch_loss: number | null; tiers: TierState[] }
+const STATE_LABEL = { free: ['pass', 'Free'], binding: ['warn', 'Binding'], infeasible: ['fail', 'Not feasible'] } as const
 const bySegment = (a: Row, b: Row) => SEGMENT_ORDER.indexOf(String(a.segment_code)) - SEGMENT_ORDER.indexOf(String(b.segment_code))
 const millionHours = (watchTimeMillionSeconds: number) => watchTimeMillionSeconds / 3600
 const AXIS_TICK = { fontSize: 12, fill: '#6B6A65' }
@@ -98,9 +104,12 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
   const [plans, setPlans] = useState<Plans>({ plans: [], segments: [] })
   const [selectedPlan, setSelectedPlan] = useState<string>()
   const [sweep, setSweep] = useState<Outcome[]>([])
-  const [psiTier, setPsiTier] = useState('T3')
-  const [psiWatchLoss, setPsiWatchLoss] = useState(0.1)
-  const [psiAnswer, setPsiAnswer] = useState<Outcome | null>()
+  const [psiLoss, setPsiLoss] = useState(1)
+  const [commonPsi, setCommonPsi] = useState<CommonPsi | null>()
+  const [tierPsi, setTierPsi] = useState<Record<string, number>>({})
+  const [psiStatus, setPsiStatus] = useState<PsiStatus>()
+  const [psiCurve, setPsiCurve] = useState<Outcome[]>([])
+  const [budgetCurve, setBudgetCurve] = useState<Row[]>([])
   const [topupTarget, setTopupTarget] = useState<number>(50)
   const [watchLoss, setWatchLoss] = useState<number | null>(5)
   const [shareAnswer, setShareAnswer] = useState<Outcome | null>()
@@ -120,13 +129,21 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
     if (!policy) return
     const toForm = (f: PolicyField) => [f.key, Number(policy[f.key]) * (f.percent ? 100 : 1)]
     form.setFieldsValue(Object.fromEntries([...PLAN_POLICY, ...TIER_BANDS, ...PAYOUT_RULES].map(toForm)))
+    setTierPsi(Object.fromEntries(TIERS.map((t) => [t, Number(policy[`psi_${t.toLowerCase()}`]) * 100])))
+    setCommonPsi(undefined)
+    const key = { month_key: month, policy_id: policy.policy_id, policy_version: policy.version }
     api.get(`/api/exposure/${month}/baseline?policy_id=${policy.policy_id}&policy_version=${policy.version}`)
-      .then((rows) => { setBaseline(rows.sort(bySegment)); setBaselineError(undefined) })
+      .then((rows) => {
+        setBaseline(rows.sort(bySegment)); setBaselineError(undefined)
+        const derivedShare = Number(rows[0]?.s_new)
+        api.post<Outcome[]>('/api/exposure/sweep', { ...key, s_new_values: [derivedShare], psi_values: PSI_GRID })
+          .then(setPsiCurve).catch(() => setPsiCurve([]))
+        api.post<Row[]>('/api/exposure/budget-sweep', { ...key, s_new: derivedShare, factors: BUDGET_FACTORS })
+          .then(setBudgetCurve).catch(() => setBudgetCurve([]))
+      })
       .catch((error) => { setBaseline([]); setBaselineError(error.message) })
-    api.post<Outcome[]>('/api/exposure/sweep', {
-      month_key: month, policy_id: policy.policy_id, policy_version: policy.version,
-      s_new_values: SWEEP_SHARES, psi_values: [null, ...BANDS],
-    }).then(setSweep).catch(() => setSweep([]))
+    api.post<Outcome[]>('/api/exposure/sweep', { ...key, s_new_values: SWEEP_SHARES, psi_values: [null] })
+      .then(setSweep).catch(() => setSweep([]))
   }, [policy, month, form])
 
   const plan = plans.plans.find((p) => p.plan_id === selectedPlan) ?? plans.plans[plans.plans.length - 1]
@@ -136,6 +153,16 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
   const limit = Number(baseline[0]?.s_new_max)
   const lastTotal = baseline.reduce((sum, r) => sum + Number(r.last_impressions_m), 0)
   const lastNewShare = lastTotal ? Number(baseline.find((r) => r.segment_code === 'NEW')?.last_impressions_m) / lastTotal : NaN
+  const sNew = Number(baseline[0]?.s_new)
+  const newCreators = Number(baseline[0]?.new_creators)
+
+  useEffect(() => {
+    if (!policy || !Number.isFinite(sNew) || TIERS.some((t) => tierPsi[t] === undefined)) return
+    api.post<PsiStatus>('/api/exposure/psi-status', {
+      month_key: month, policy_id: policy.policy_id, policy_version: policy.version, s_new: sNew,
+      psi: Object.fromEntries(TIERS.map((t) => [t, tierPsi[t] / 100])),
+    }).then(setPsiStatus).catch(() => setPsiStatus(undefined))
+  }, [policy, month, sNew, tierPsi])
 
   useEffect(() => {
     if (plan?.forecast_topup_vnd !== undefined) setTopupTarget(Math.round(Number(plan.forecast_topup_vnd) / 1e6))
@@ -144,11 +171,15 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
   const curve = (psi: number | null) => new Map(sweep.filter((o) => o.psi === psi && o.feasible)
     .map((o) => [o.s_new, millionHours(o.watch_time)]))
   const policyCurve = curve(null)
-  const bandCurves = BANDS.map(curve)
-  const chartData = SWEEP_SHARES.map((s) => ({
-    share: s * 100, policy: policyCurve.get(s) ?? null,
-    ...Object.fromEntries(BANDS.map((b, i) => [`band${Math.round(b * 100)}`, bandCurves[i].get(s) ?? null])),
-  }))
+  const chartData = SWEEP_SHARES.map((s) => ({ share: s * 100, policy: policyCurve.get(s) ?? null }))
+  const unprotectedWatch = psiCurve.find((o) => o.psi === 0 && o.feasible)?.watch_time
+  const psiChart = PSI_GRID.map((psi) => {
+    const o = psiCurve.find((r) => r.psi === psi && r.feasible)
+    return { psi: psi * 100, watch: o && unprotectedWatch ? (o.watch_time / unprotectedWatch) * 100 : null }
+  })
+  const budgetChart = budgetCurve.filter((r) => r.feasible)
+    .map((r) => ({ budget: Number(r.budget_vnd) / 1e9, watch: millionHours(Number(r.watch_time)) }))
+  const currentBudget = budgetCurve.find((r) => Math.abs(Number(r.factor) - 1) < 1e-9)
 
   const savePolicy = () => form.validateFields().then((values) => run('Policy saved as a new version', async () => {
     const saved = await api.post('/api/policies', {
@@ -163,10 +194,15 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
     setSelectedPlan(String(created.plan_id))
   })
 
-  const askPsi = () => seekPsi.run('Answer ready', async () => {
-    setPsiAnswer(await api.post<Outcome | null>('/api/exposure/seek-psi',
-      { ...planKey, s_new: policy?.s_new, segment: psiTier, max_watch_loss: psiWatchLoss / 100 }))
+  const findPsi = () => seekPsi.run('Answer ready', async () => {
+    const answer = await api.post<CommonPsi | null>('/api/exposure/seek-psi', { ...planKey, s_new: sNew, max_watch_loss: psiLoss / 100 })
+    setCommonPsi(answer)
+    if (answer) setTierPsi(Object.fromEntries(TIERS.map((t) => [t, Math.floor(answer.psi * 1000) / 10])))
   })
+  const copyToPolicy = () => {
+    form.setFieldsValue(Object.fromEntries(TIERS.map((t) => [`psi_${t.toLowerCase()}`, tierPsi[t]])))
+    message.info('Retention floors copied into the policy form. Save as a new version to keep them.')
+  }
   const askShare = () => seekShare.run('Answer ready', async () => {
     setShareAnswer(await api.post<Outcome | null>('/api/exposure/seek-s-new', {
       ...planKey, max_topup_vnd: (topupTarget ?? 0) * 1e6,
@@ -190,7 +226,8 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
       <KpiStrip items={[
         { label: 'Traffic this month', value: format(total, 'million'), note: 'Impressions forecast for the whole feed' },
         { label: 'Most new creators can get', value: format(limit, 'share'), note: 'Hard limit under the tier floors of the policy' },
-        { label: 'New creators last month', value: format(lastNewShare, 'share'), note: 'Share of impressions' },
+        { label: 'Minimum share for new creators', value: format(sNew, 'share'),
+          note: `d_min × ${Number.isFinite(newCreators) ? newCreators : '-'} new creators / traffic; last month ${format(lastNewShare, 'share')}` },
         { label: 'Forecast top-up', value: feasible ? format(plan?.forecast_topup_vnd, 'vndShort') : '-',
           tone: feasible && Number(plan?.forecast_topup_vnd) > 0 ? 'warn' : undefined, note: 'For protected creators, current plan' },
       ]} />
@@ -251,43 +288,85 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
                 tickFormatter={(v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 })} />
               <Tooltip formatter={(v: number) => [`${v.toFixed(2)} million hours`, 'Watch time']} labelFormatter={(v) => `New creators at least ${v}%`} />
               {Number.isFinite(limit) && <ReferenceLine x={limit * 100} stroke="#B04A3A" strokeDasharray="4 4" label={{ value: 'Limit', position: 'insideTopRight', fill: '#B04A3A', fontSize: 12 }} />}
-              {policy && <ReferenceLine x={Number(policy.s_new) * 100} stroke="#6B6A65" strokeDasharray="2 4" label={{ value: 'Policy', position: 'insideTopLeft', fill: '#6B6A65', fontSize: 12 }} />}
+              {Number.isFinite(sNew) && <ReferenceLine x={sNew * 100} stroke="#6B6A65" strokeDasharray="2 4" label={{ value: 'Policy', position: 'insideTopLeft', fill: '#6B6A65', fontSize: 12 }} />}
               <Line dataKey="policy" stroke="#C96442" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
           <p className="note">Watch time in million hours. The flat part is where the new-creator minimum does not bind.</p>
         </Section>
 
-        <Section title="Effect of the established tiers' minimum share" sub="The same curve when every established tier keeps at least 80% or 90% of last month">
+        <Section title="Watch time against the budget" sub="Each point is a full plan at this policy with the budget scaled from 80% to 120%">
           <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={chartData} margin={{ top: 16, right: 16, left: 0, bottom: 4 }}>
+            <LineChart data={budgetChart} margin={{ top: 16, right: 16, left: 0, bottom: 4 }}>
               <CartesianGrid vertical={false} stroke="#F0EEE6" />
-              <XAxis dataKey="share" type="number" domain={[0, 50]} unit="%" tickLine={false} tick={AXIS_TICK} axisLine={{ stroke: '#DEDCD1' }} />
+              <XAxis dataKey="budget" type="number" domain={['dataMin', 'dataMax']} unit=" bn" tickLine={false} tick={AXIS_TICK} axisLine={{ stroke: '#DEDCD1' }}
+                tickFormatter={(v: number) => v.toFixed(1)} />
               <YAxis domain={['auto', 'auto']} tickLine={false} axisLine={false} width={56} tick={AXIS_TICK}
                 tickFormatter={(v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 1 })} />
-              <Tooltip formatter={(v: number) => `${v.toFixed(2)} million hours`} labelFormatter={(v) => `New creators at least ${v}%`} />
-              <Legend iconType="plainline" wrapperStyle={{ fontSize: 12 }} />
-              <Line name="Keep at least 80%" dataKey="band80" stroke="#C96442" strokeWidth={2} dot={false} isAnimationActive={false} />
-              <Line name="Keep at least 90%" dataKey="band90" stroke="#6B6A65" strokeWidth={2} dot={false} isAnimationActive={false} />
+              <Tooltip formatter={(v: number) => [`${v.toFixed(2)} million hours`, 'Watch time']} labelFormatter={(v: number) => `Budget ${v.toFixed(2)} bn VND`} />
+              {currentBudget && <ReferenceLine x={Number(currentBudget.budget_vnd) / 1e9} stroke="#6B6A65" strokeDasharray="2 4" label={{ value: 'Budget', position: 'insideTopLeft', fill: '#6B6A65', fontSize: 12 }} />}
+              <Line dataKey="watch" stroke="#C96442" strokeWidth={2} dot isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
-          <p className="note">A higher minimum protects established creators but ends the curve earlier: less room for new creators.</p>
+          <p className="note">The slope is the watch time gained per extra VND of budget. A flat part means that more budget adds nothing, because the tier bands or shares bind first.</p>
         </Section>
       </div>
 
+      <Section title="Retention floors for established tiers" sub="Choose ψ by the watch time it costs">
+        <div className="grid-even" style={{ marginBottom: 0 }}>
+          <div>
+            <Space wrap>
+              <span>Accept a watch-time loss of up to</span>
+              <InputNumber style={{ width: 120 }} value={psiLoss} onChange={(v) => setPsiLoss(v ?? 0)} min={0} max={100} step={0.1} addonAfter="%" />
+              <Button onClick={findPsi} loading={seekPsi.busy} disabled={!planKey || !Number.isFinite(sNew)}>Find common ψ</Button>
+            </Space>
+            {commonPsi === null && <div className="answer">No plan is possible at the current new-creator share.</div>}
+            {commonPsi && <div className="answer">
+              <div>Common floor ψ* = {format(commonPsi.psi, 'share')}: every established tier keeps at least this share of last month's traffic.</div>
+              <div className="muted">Watch time −{(commonPsi.watch_loss * 100).toFixed(2)}% compared with no floors. Floors are feasible up to {format(commonPsi.psi_max, 'share')}.</div>
+            </div>}
+            <table className="band-table" style={{ marginTop: 16 }}>
+              <thead><tr><th>Tier</th><th>Keeps at least</th><th>Planned change</th><th>State</th><th>Cost of +5 points</th></tr></thead>
+              <tbody>
+                {TIERS.map((t) => {
+                  const tier = psiStatus?.tiers.find((r) => r.segment === t)
+                  const [tone, label] = tier ? STATE_LABEL[tier.state] : ['', '-']
+                  return (
+                    <tr key={t}>
+                      <td>{SEGMENTS[t]}</td>
+                      <td><InputNumber style={{ width: 110 }} value={tierPsi[t]} min={0} max={100} step={5} addonAfter="%"
+                        onChange={(v) => setTierPsi((current) => ({ ...current, [t]: v ?? 0 }))} /></td>
+                      <td>{tier?.change == null ? '-' : format(tier.change, 'change')}</td>
+                      <td>{tier ? <span className={`pill ${tone}`}>{label}</span> : '-'}</td>
+                      <td>{tier?.price == null ? '-' : `${(tier.price * 100).toFixed(2)}% of watch time`}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+            <p className="note">Free: the floor does not bind, so protection costs nothing. Binding: the floor holds the tier up and costs watch time. The cost column is the watch time lost if that tier's floor rises by 5 points.</p>
+            {isAnalyst && <Button onClick={copyToPolicy} disabled={!psiStatus?.feasible}>Copy floors to the policy</Button>}
+          </div>
+          <div>
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={psiChart} margin={{ top: 16, right: 16, left: 0, bottom: 4 }}>
+                <CartesianGrid vertical={false} stroke="#F0EEE6" />
+                <XAxis dataKey="psi" type="number" domain={[0, 100]} unit="%" tickLine={false} tick={AXIS_TICK} axisLine={{ stroke: '#DEDCD1' }} />
+                <YAxis domain={['auto', 100]} unit="%" tickLine={false} axisLine={false} width={56} tick={AXIS_TICK}
+                  tickFormatter={(v: number) => v.toFixed(1)} />
+                <Tooltip formatter={(v: number) => [`${v.toFixed(2)}% of the plan without floors`, 'Watch time']} labelFormatter={(v) => `Every tier keeps at least ${v}%`} />
+                <ReferenceLine y={100 - psiLoss} stroke="#6B6A65" strokeDasharray="2 4" label={{ value: 'Loss limit', position: 'insideBottomLeft', fill: '#6B6A65', fontSize: 12 }} />
+                {commonPsi && <ReferenceLine x={commonPsi.psi * 100} stroke="#C96442" strokeDasharray="4 4" label={{ value: 'ψ*', position: 'insideTopRight', fill: '#C96442', fontSize: 12 }} />}
+                <Line dataKey="watch" stroke="#C96442" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+            <p className="note">Watch time as a share of the plan without floors, when every established tier keeps the same floor. The curve ends where floors become infeasible.</p>
+          </div>
+        </div>
+      </Section>
+
       <Section title="Goal seeking" sub="Determine the policy setting required to meet a target outcome">
         <div className="ask">
-          <div className="ask-card">
-            <h3>Strongest retention for established tiers</h3>
-            <p className="note" style={{ marginTop: 0 }}>Highest retention floor (ψ) of one tier whose watch time stays within the loss limit, compared with the plan without a floor for that tier. The tier then loses at most 1 − ψ of last month's traffic. Other tiers and the new-creator share ({format(policy?.s_new, 'share')}) follow the policy.</p>
-            <Space wrap>
-              <Select style={{ width: 110 }} value={psiTier} onChange={setPsiTier} options={TIERS.map((s) => ({ value: s, label: SEGMENTS[s] }))} />
-              <span>Watch-time loss limit</span>
-              <InputNumber style={{ width: 120 }} value={psiWatchLoss} onChange={(v) => setPsiWatchLoss(v ?? 0)} min={0} max={100} step={0.05} addonAfter="%" />
-              <Button onClick={askPsi} loading={seekPsi.busy} disabled={!planKey}>Calculate</Button>
-            </Space>
-            {psiAnswer !== undefined && <OutcomeLine outcome={psiAnswer} lead={(o) => `Highest retention floor for ${SEGMENTS[String(o.segment)]}: ${format(o.psi, 'share')} of last month's traffic, at a watch-time loss of ${format(o.watch_loss, 'share')}.`} />}
-          </div>
           <div className="ask-card">
             <h3>Maximum new-creator share</h3>
             <p className="note" style={{ marginTop: 0 }}>Highest guaranteed share for new creators that keeps the forecast top-up within budget and, optionally, the watch-time loss within a limit.</p>
@@ -298,7 +377,7 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
               <InputNumber style={{ width: 120 }} value={watchLoss} onChange={setWatchLoss} min={0} max={100} placeholder="None" addonAfter="%" />
               <Button onClick={askShare} loading={seekShare.busy} disabled={!planKey}>Calculate</Button>
             </Space>
-            {shareAnswer !== undefined && <OutcomeLine outcome={shareAnswer} lead={(o) => `Maximum new-creator share: ${format(o.s_new, 'share')} of total traffic.`} />}
+            {shareAnswer !== undefined && <OutcomeLine outcome={shareAnswer} lead={(o) => `Maximum new-creator share: ${format(o.s_new, 'share')} of total traffic, about ${format(newCreators ? o.s_new * total * 1e6 / newCreators : NaN, 'int')} impressions per new creator (d_min).`} />}
           </div>
         </div>
       </Section>

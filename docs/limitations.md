@@ -14,11 +14,11 @@ This document lists the known limitations of the current implementation. For eac
 
 ### 1.2 Gap 2: the floor after a surge month (slide 28)
 
-**Limitation.** A protected creator's floor is 90% of last month's pay. After a surge month, last month's pay is unusually high, so the floors of the following month are high too.
+**Limitation.** A protected creator's floor is 90% of the mean pay of the last three months. The mean dampens a surge month but does not remove it: after Tết, the floors of the following months still include the February pay.
 
-**Impact.** Large top-ups. In the demonstration, the DSS pays 189 million VND of top-up in February (3.9% of the budget) and top-up shares remain between 1.7% and 9.0% in the following months. The top-up is cash not earned on views and reduces the rates of all other creators, because the total is fixed.
+**Impact.** Top-ups remain. In the demonstration, the DSS pays about 141 million VND of top-up in February, 91 million in March, 393 million in April and 165 million in May (budget 5.0 bn VND). The April top-up is large because the plan lowered Tier 1 traffic: the Plan LP reports the forecast top-up but does not charge it to the budget. The top-up is cash not earned on views and reduces the rates of all other creators, because the total is fixed.
 
-**Remedy.** Test a floor on the average pay of the last three months, and cap the total top-up by the reserve (200 million VND at a 4% reserve), comparing the KPIs of both variants over the replayed history.
+**Remedy.** Charge the forecast top-up to the Plan LP budget (per protected creator, u_i ≥ F_i − m_i · x_T1 / L_T1; tested and set aside because it makes the plan assign the remaining traffic to new creators), cap the total top-up (for example by the reserve carried in), or exclude months marked as seasonal from the mean, comparing the KPIs of the variants over the replayed history.
 
 ### 1.3 The February plan is infeasible under the slide model
 

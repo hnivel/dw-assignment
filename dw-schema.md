@@ -261,7 +261,7 @@ The creator of a play comes from the event, the creator of an impression and of 
 | Table | One row per | Used for |
 | --- | --- | --- |
 | `mart_creator_category_month` | creator × category × month | Payout input: gross, fraud, held, released and net views |
-| `mart_creator_month` | creator × month | Tier and segment at month start, suspended, videos, last payout, audit adjustment $a_i$ (frozen at τ, so a snapshot holds every model input) |
+| `mart_creator_month` | creator × month | Tier and segment at month start, suspended, videos, last payout, mean payout of the last three months, audit adjustment $a_i$ (frozen at τ, so a snapshot holds every model input) |
 | `mart_segment_month` | segment × month | Plan input: $L_s$ (million impressions), $w_s$ (watch seconds per impression), $p_s$ (merit VND per impression at the month's approved rates) |
 | `mart_dq_result` | check × snapshot | The six data-quality checks of a snapshot (PASS, WARN, FAIL; only FAIL blocks approval) |
 | `dss_run_category_rpm`, `dss_run_creator_category`, `dss_run_creator_payout` | run × category, run × creator × category, run × creator | Payout solver results; `payout_gross_vnd` is $pay_i$ = merit + top-up + $a_i$, and sums to $B$. Every solver run gets a **new** `run_id`; results are never re-written under an old one |
@@ -388,14 +388,15 @@ LEFT JOIN with_views AS w USING (creator_id, category_code)
 SETTINGS join_use_nulls = 0;
 ```
 
-**Q2. Monthly payout input per creator.** Uses the creator version valid at month start (or the first version in the month for creators who joined mid-month). The audit adjustment $a_i$ is computed here with the logic of Q8 (ledger and audits as known at τ) and frozen in the snapshot, so rerunning an old run uses exactly the same inputs.
+**Q2. Monthly payout input per creator.** Uses the creator version valid at month start (or the first version in the month for creators who joined mid-month). The audit adjustment $a_i$ is computed here with the logic of Q8 (ledger and audits as known at τ) and frozen in the snapshot, so rerunning an old run uses exactly the same inputs. Besides last month's payout, it stores the mean payout of the last three months that have a payout, the base of the floor.
 
 ```sql
 INSERT INTO mart_creator_month
     (snapshot_id, month_key, creator_id, creator_valid_from, tier_at_start, segment_at_start, contract_status_at_start,
      joined_date, is_suspended, clean_days, flagged_days, suspended_days, pending_days,
      videos_published, active_days, categories_count, dominant_category_code, gross_qviews, net_qviews_k,
-     impressions, watch_ms, payout_prev_vnd, topup_prev_vnd, carry_in_vnd, audit_adjustment_vnd, _version)
+     impressions, watch_ms, payout_prev_vnd, payout_avg3_vnd, topup_prev_vnd, carry_in_vnd, audit_adjustment_vnd,
+     _version)
 WITH
 version_at_start AS (
     SELECT creator_id,
@@ -451,10 +452,16 @@ by_category AS (
     GROUP BY creator_id
 ),
 prev_payout AS (
-    SELECT c.creator_id AS paid_creator_id, f.gross_payout_vnd AS gross_payout_vnd, f.topup_vnd AS topup_vnd
+    SELECT c.creator_id                                                AS paid_creator_id,
+           countIf(f.month_key = {prev_month_key:UInt32})              AS paid_last_month,
+           sumIf(f.gross_payout_vnd, f.month_key = {prev_month_key:UInt32}) AS gross_payout_vnd,
+           sumIf(f.topup_vnd, f.month_key = {prev_month_key:UInt32})   AS topup_vnd,
+           round(sum(f.gross_payout_vnd) / uniqExact(f.month_key))     AS avg3_payout_vnd
     FROM fact_finance_payout_month AS f
     INNER JOIN dim_creator AS c FINAL USING (creator_key)
-    WHERE f.month_key = {prev_month_key:UInt32}
+    WHERE f.month_key IN (toYYYYMM(addMonths({month_start:Date}, -1)), toYYYYMM(addMonths({month_start:Date}, -2)),
+                          toYYYYMM(addMonths({month_start:Date}, -3)))
+    GROUP BY c.creator_id
 ),
 prev_run AS (
     SELECT creator_id, carry_out_vnd
@@ -484,8 +491,9 @@ SELECT {snapshot_id:String}, toYYYYMM({month_start:Date}), v.creator_id,
        ad.suspended_days > 0, ad.clean_days, ad.flagged_days, ad.suspended_days, act.pending_days,
        c.videos_published, act.active_days, c.categories_count, c.dominant_category_code,
        c.gross_qviews, c.total_net_qviews_k, c.impressions, c.watch_ms,
-       if(p.paid_creator_id = '', NULL, p.gross_payout_vnd),
-       if(p.paid_creator_id = '', NULL, p.topup_vnd),
+       if(p.paid_last_month = 0, NULL, p.gross_payout_vnd),
+       if(p.paid_creator_id = '', NULL, p.avg3_payout_vnd),
+       if(p.paid_last_month = 0, NULL, p.topup_vnd),
        pr.carry_out_vnd,
        adj.audit_adjustment_vnd,
        toUInt64(toUnixTimestamp64Milli(now64(3)))
@@ -499,7 +507,7 @@ LEFT JOIN adjustment  AS adj ON adj.creator_id = v.creator_id
 SETTINGS join_use_nulls = 0;
 ```
 
-**Q3. Solver input for one policy.** Engagement bonus, weighted views, eligibility, protection and floor per creator × category; then last month's approved RPM; then the frozen audit adjustment $a_i$ of each creator (inside the budget: pay_i = Σ_c r_c · v_ic / 1000 + u_i + a_i, and the floor applies to pay_i). Policy values come from the application database and are passed as parameters.
+**Q3. Solver input for one policy.** Engagement bonus, weighted views, eligibility, protection and floor (floor ratio × mean payout of the last three months) per creator × category; then last month's approved RPM; then the frozen audit adjustment $a_i$ of each creator (inside the budget: pay_i = Σ_c r_c · v_ic / 1000 + u_i + a_i, and the floor applies to pay_i). Policy values come from the application database and are passed as parameters.
 
 ```sql
 SELECT c.creator_id, c.category_code, c.net_qviews_k,
@@ -510,7 +518,7 @@ SELECT c.creator_id, c.category_code, c.net_qviews_k,
        m.contract_status_at_start = 'ACTIVE' AND NOT m.is_suspended                       AS is_eligible,
        is_eligible AND m.tier_at_start = 'T1' AND m.videos_published >= {min_videos:UInt16}
                    AND ifNull(m.payout_prev_vnd, 0) > 0                                   AS is_protected,
-       if(is_protected, ceil({floor_ratio:Float64} * toFloat64(ifNull(m.payout_prev_vnd, 0))), NULL) AS floor_vnd
+       if(is_protected, ceil({floor_ratio:Float64} * toFloat64(ifNull(m.payout_avg3_vnd, 0))), NULL) AS floor_vnd
 FROM mart_creator_category_month AS c FINAL
 INNER JOIN mart_creator_month AS m FINAL
     ON m.snapshot_id = c.snapshot_id AND m.creator_id = c.creator_id
@@ -1028,9 +1036,9 @@ Records that people create, change and approve live in a relational database (Po
 | --- | --- | --- | --- |
 | `app_user` | user | `user_id`, `display_name`, `role` | Roles `ANALYST`, `APPROVER`, `FINANCE` (slide 14). The demo users are `analyst` (Lan), `approver` (Minh) and `finance` (Hoa). |
 | `input_snapshot` | frozen month of inputs | `snapshot_id` (`SNAP-yyyymm-nn`), `month_key`, `audit_as_of` (τ), `dq_passed`, `dq_report` (JSON copy of the six gate results), `created_by`, `created_at` | A snapshot names the mart rows built by Q1 and Q2 for the month, as known at τ. `dq_passed` is false when any check is FAIL. |
-| `policy` | policy version | `policy_id` (`POL-yyyymm`), `version`, `month_key`, `name`; Pay settings `fund_vnd`, `reserve_ratio` (ρ), `distributable_vnd` (B, generated as `round(fund × (1 − ρ))`), `floor_ratio`, `min_videos` (n_min), `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε); Plan settings `psi_t1`..`psi_t3` (ψ_s), `upper_band_t1`..`upper_band_t3` (u_s), `min_share_t1`..`min_share_t3` (σ_s), `s_new`; `created_by`, `created_at` | One versioned policy holds both the Pay and the Plan settings (slide 27). A version is never updated: saving a change inserts the next version. Check constraints keep every ratio in [0, 1] and require CR_0 < CR_1. |
-| `payout_run` | payout calculation | `run_id` (`RUN-yyyymm-nnn`), `snapshot_id`, `month_key`, `policy_id`, `policy_version`, `scenario` (`DSS_LP`, `B2_UNIFORM`, `B1_KEEP_RPM`), `solver_status` (`OPTIMAL`, `INFEASIBLE`, `NOT_APPLICABLE` for the baselines), `stage1_topup_vnd` (U*), `stage2_max_rpm_change` (δ), `adjustment_total_vnd` (Σ a_i), `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at`, `paid_by`, `paid_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `PAID`. Every calculation is a new row with a new identifier; results are never written again under an old identifier. |
-| `exposure_plan` | plan calculation | `plan_id` (`EXP-yyyymm-nn`), `month_key`, `baseline_month_key`, `policy_id`, `policy_version`, `s_new`, `total_impressions_m` (T), `s_new_max`, `distributable_vnd` (B), `solver_status` (`OPTIMAL`, `INFEASIBLE`), `watch_time_s`, `forecast_topup_vnd`, `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`. The segment rows of the plan are in the warehouse table `dss_exposure_plan_segment`. |
+| `policy` | policy version | `policy_id` (`POL-yyyymm`), `version`, `month_key`, `name`; Pay settings `fund_vnd`, `reserve_ratio` (ρ), `distributable_vnd` (B, generated as `round(fund × (1 − ρ))`), `floor_ratio`, `min_videos` (n_min), `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε); Plan settings `psi_t1`..`psi_t3` (ψ_s), `upper_band_t1`..`upper_band_t3` (u_s), `min_share_t1`..`min_share_t3` (σ_s), `d_min` (impressions per NEW creator); `created_by`, `created_at` | One versioned policy holds both the Pay and the Plan settings (slide 27). A version is never updated: saving a change inserts the next version. Check constraints keep every ratio in [0, 1] and require CR_0 < CR_1. |
+| `payout_run` | payout calculation | `run_id` (`RUN-yyyymm-nnn`), `snapshot_id`, `month_key`, `policy_id`, `policy_version`, `scenario` (`DSS_LP`, `B2_UNIFORM`, `B1_KEEP_RPM`), `solver_status` (`OPTIMAL`, `INFEASIBLE`, `NOT_APPLICABLE` for the baselines), `stage1_topup_vnd` (U*), `stage2_max_rpm_change` (δ), `adjustment_total_vnd`, `budget_vnd` (B_t = fund × (1 − ρ) + last month's reserve), `reserve_in_vnd` (Σ a_i), `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at`, `paid_by`, `paid_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `PAID`. Every calculation is a new row with a new identifier; results are never written again under an old identifier. |
+| `exposure_plan` | plan calculation | `plan_id` (`EXP-yyyymm-nn`), `month_key`, `baseline_month_key`, `policy_id`, `policy_version`, `s_new` (derived d_min × N_NEW / T), `new_creators` (N_NEW), `total_impressions_m` (T), `s_new_max`, `distributable_vnd` (B_t, including the reserve carried in), `reserve_in_vnd`, `solver_status` (`OPTIMAL`, `INFEASIBLE`), `watch_time_s`, `forecast_topup_vnd`, `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`. The segment rows of the plan are in the warehouse table `dss_exposure_plan_segment`. |
 | `decision_log` | status change | `log_id`, `object_type` (`PAYOUT_RUN`, `EXPOSURE_PLAN`), `object_id`, `from_status`, `to_status`, `user_id`, `comment`, `changed_at` | Every submission, approval, rejection and payment is appended; nothing is updated or deleted. |
 
 Rules enforced by the database itself, independently of the application code:

@@ -153,6 +153,7 @@ def test_slide_22_february_tier_at_start_and_not_protected(ch):
     assert creator_month(ch, "tier_at_start", "CR000003", "SNAP-202602-01") == "T2"
     assert creator_month(ch, "videos_published", "CR000003", "SNAP-202602-01") >= 8
     assert creator_month(ch, "payout_prev_vnd", "CR000003", "SNAP-202602-01") > 0
+    assert creator_month(ch, "payout_avg3_vnd", "CR000003", "SNAP-202602-01") > 0
     rows = [r for r in ch.feb_inputs if r["creator_id"] == "CR000003"]
     assert rows and all(r["is_eligible"] and not r["is_protected"] for r in rows)
 
@@ -188,8 +189,6 @@ def test_plan_inputs_in_slide_units(ch):
     rows = ch.results["Q13"][0]
     assert [r["segment_code"] for r in rows] == ["NEW", "T1", "T2", "T3"]
     assert all(r["total_impressions_m"] == 10 for r in rows)
-    established = sum(float(r["last_impressions_m"]) for r in rows if r["segment_code"] != "NEW")
-    assert rows[0]["s_new_max"] == pytest.approx(1 - 0.8 * established / 10)
 
 
 def test_plan_vs_actual_reports_delivered_traffic(ch):

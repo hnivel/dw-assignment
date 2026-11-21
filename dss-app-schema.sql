@@ -42,7 +42,7 @@ CREATE TABLE policy (                                 -- Pay and Plan settings; 
     min_share_t1        NUMERIC(9,6)  NOT NULL DEFAULT 0 CHECK (min_share_t1 BETWEEN 0 AND 1),  -- x_T1 >= sigma T
     min_share_t2        NUMERIC(9,6)  NOT NULL DEFAULT 0 CHECK (min_share_t2 BETWEEN 0 AND 1),  -- x_T2 >= sigma T
     min_share_t3        NUMERIC(9,6)  NOT NULL DEFAULT 0 CHECK (min_share_t3 BETWEEN 0 AND 1),  -- x_T3 >= sigma T
-    s_new               NUMERIC(9,6)  NOT NULL CHECK (s_new BETWEEN 0 AND 1),           -- minimum NEW share
+    d_min               NUMERIC(18,0) NOT NULL CHECK (d_min >= 0),                       -- impressions per NEW creator
     created_by          TEXT NOT NULL REFERENCES app_user,
     created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (policy_id, version),
@@ -60,6 +60,8 @@ CREATE TABLE payout_run (
     stage1_topup_vnd        NUMERIC(24,6),
     stage2_max_rpm_change   NUMERIC(9,6),
     adjustment_total_vnd    NUMERIC(18,0),            -- sum of a_i inside the budget
+    budget_vnd              NUMERIC(18,0) NOT NULL,   -- B_t = fund x (1 - rho) + reserve carried in
+    reserve_in_vnd          NUMERIC(18,0) NOT NULL,   -- reserve held back from last month's fund
     solve_time_ms           INT,
     status                  TEXT NOT NULL DEFAULT 'DRAFT'
                             CHECK (status IN ('DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'PAID')),
@@ -81,10 +83,12 @@ CREATE TABLE exposure_plan (
     baseline_month_key      INT  NOT NULL,
     policy_id               TEXT NOT NULL,
     policy_version          INT  NOT NULL,
-    s_new                   NUMERIC(9,6) NOT NULL CHECK (s_new BETWEEN 0 AND 1),
+    s_new                   NUMERIC(9,6) NOT NULL CHECK (s_new >= 0),   -- d_min x N_NEW / T
+    new_creators            INT NOT NULL,             -- N_NEW at month start
     total_impressions_m     NUMERIC(18,6) NOT NULL CHECK (total_impressions_m > 0),   -- T
     s_new_max               NUMERIC(9,6),
-    distributable_vnd       NUMERIC(18,0) NOT NULL,   -- B
+    distributable_vnd       NUMERIC(18,0) NOT NULL,   -- B_t = fund x (1 - rho) + reserve carried in
+    reserve_in_vnd          NUMERIC(18,0) NOT NULL,   -- reserve held back from last month's fund
     solver_status           TEXT NOT NULL CHECK (solver_status IN ('OPTIMAL', 'INFEASIBLE')),
     watch_time_s            NUMERIC(24,3),            -- sum of w_s x_s
     forecast_topup_vnd      NUMERIC(18,0),

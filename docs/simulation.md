@@ -73,7 +73,7 @@ The defects are chosen so that every cleaning rule of the ETL ([data-management.
 
 Tết Nguyên Đán 2026 falls on 16 February. Between 10 and 25 February the daily views of every video are multiplied by a category factor: Entertainment 1.8, Music 1.5, General 1.3, Education and Technology 1.0. The integration test `test_tet_surge_lifts_entertainment_views` checks that the average daily views of Entertainment videos during the surge exceed 1.4 times those of 1 to 9 February.
 
-The surge is the source of the February conflict between the budget and the floors (slide 5): at January's rates February's views would cost 131.85% of the budget, and a uniform cut breaks the floors of 50 protected creators, whereas the DSS cuts mainly the Entertainment rate ([model-management.md](model-management.md) §7.4). The surge also raises the capacity forecast of February about 30% above January's impressions, which makes the February plan infeasible under the slide model.
+The surge is the source of the February conflict between the budget and the floors (slide 5): at January's rates February's views would cost 126.58% of the budget, and a uniform cut breaks the floors of 42 protected creators, whereas the DSS cuts mainly the Entertainment rate ([model-management.md](model-management.md) §7.4). The surge also raises the capacity forecast of February about 30% above January's impressions, which makes the February plan infeasible under the slide model.
 
 ## 6. Plan response: a saturating curve
 

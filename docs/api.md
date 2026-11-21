@@ -46,7 +46,9 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | GET | `/api/exposure/{month_key}/plans` | any | Plans of a month with their segment rows |
 | GET | `/api/exposure/{month_key}/review` | any | Plan against actual |
 | POST | `/api/exposure/sweep` | any | What-if sweep over s_new and ψ |
-| POST | `/api/exposure/seek-psi` | any | Goal-seek the largest ψ within a watch-time loss limit |
+| POST | `/api/exposure/seek-psi` | any | Goal-seek the largest common ψ within a watch-time loss limit |
+| POST | `/api/exposure/psi-status` | any | State and price of each tier for given ψ values |
+| POST | `/api/exposure/budget-sweep` | any | Optimal watch time for a range of budgets |
 | POST | `/api/exposure/seek-s-new` | any | Goal-seek the largest s_new for a top-up target |
 | GET | `/api/analytics` | any | List of the additional analyses |
 | GET | `/api/analytics/{name}` | any | Result of one analysis for a month |
@@ -147,7 +149,7 @@ Saves a new version of the month's policy. Body (all fields required):
 | `month_key` | integer | Month of the policy |
 | `fund_vnd` | number > 0 | Monthly fund |
 | `reserve_ratio` | 0 to 1 | Reserve held back for late fraud |
-| `floor_ratio` | 0 to 1 | Floor as a share of last month's pay |
+| `floor_ratio` | 0 to 1 | Floor as a share of the mean pay of the last three months |
 | `min_videos` | integer ≥ 0 | Videos in the month to be protected |
 | `edu_multiplier` | ≥ 0 | r_EDU ≥ multiplier × r_GENERAL |
 | `rpm_min_vnd` | ≥ 0 | Minimum rate per 1,000 views |
@@ -157,7 +159,7 @@ Saves a new version of the month's policy. Body (all fields required):
 | `psi_t1`, `psi_t2`, `psi_t3` | 0 to 1 | Lower band ψ_s per tier |
 | `upper_band_t1`, `upper_band_t2`, `upper_band_t3` | ≥ 1 | Upper band u_s per tier |
 | `min_share_t1`, `min_share_t2`, `min_share_t3` | 0 to 1, default 0 | Minimum share σ_s of all traffic per tier |
-| `s_new` | 0 to 1 | Minimum NEW share of the Plan LP |
+| `d_min` | ≥ 0 | Impressions per NEW creator; the Plan LP uses s_new = d_min × N_NEW / T |
 
 Response: `{"policy_id": "POL-202606", "version": 2}`. Error 422 when `cr_low_ratio ≥ cr_high_ratio` or a field is out of range.
 
@@ -225,11 +227,11 @@ The model base and directory: a list of four objects (`Pay LP`, `B1 keep rates`,
 
 ### GET /api/exposure/{month_key}/baseline?policy_id=POL-202606&policy_version=1
 
-Plan inputs (Q13): one row per segment of the previous month with `segment_code`, `last_impressions_m` (L_s), `watch_s_per_impression` (w_s), `pay_vnd_per_impression` (p_s), `total_impressions_m` (T of `month_key`) and `s_new_max` under the per-tier bands and share floors of the given policy version. The segment mart of the previous month is built on first use from that month's approved run. Error 409 when the previous month has no approved run or the month has no capacity forecast.
+Plan inputs (Q13): one row per segment of the previous month with `segment_code`, `last_impressions_m` (L_s), `watch_s_per_impression` (w_s), `pay_vnd_per_impression` (p_s), `total_impressions_m` (T of `month_key`) `s_new_max` under the per-tier bands and share floors of the given policy version, `new_creators` (N_NEW at month start) and the derived `s_new` = d_min × N_NEW / T. The segment mart of the previous month is built on first use from that month's approved run. Error 409 when the previous month has no approved run or the month has no capacity forecast.
 
 ### POST /api/exposure/plans (Analyst)
 
-Body: `{"month_key": 202606, "policy_id": "POL-202606", "policy_version": 1}`. Solves the Plan LP with the policy's ψ and s_new and stores the plan. Response:
+Body: `{"month_key": 202606, "policy_id": "POL-202606", "policy_version": 1}`. Solves the Plan LP with the policy's bands and the derived s_new, within the budget B_t (fund × (1 − ρ) plus last month's reserve), and stores the plan. Response:
 
 ```json
 {"plan_id": "EXP-202606-01", "solver_status": "OPTIMAL",
@@ -263,7 +265,15 @@ For an infeasible pair, `impressions`, `watch_time`, `forecast_topup` and `chang
 
 ### POST /api/exposure/seek-psi
 
-Body: plan reference plus `s_new` (0 to 1), `segment` (`T1`, `T2` or `T3`) and `max_watch_loss` (0 to 1). Returns the row (same shape as a sweep row, plus `segment`, `reference_watch_time` and `watch_loss`) of the largest ψ of that tier, in steps of 0.01, whose plan is feasible and whose watch time is at most `max_watch_loss` below the plan with that tier's ψ at 0; the other tiers keep the policy's ψ. Returns `null` when the reference plan is infeasible.
+Body: plan reference plus `s_new` (0 to 1) and `max_watch_loss` (0 to 1). Returns the row (same shape as a sweep row, plus `psi_max`, `reference_watch_time` and `watch_loss`) of the largest ψ applied to every established tier whose plan is feasible and whose watch time is at most `max_watch_loss` below the plan without lower bands, found by bisection. Returns `null` when the plan without lower bands is infeasible.
+
+### POST /api/exposure/psi-status
+
+Body: plan reference plus `s_new` (0 to 1) and `psi`, an object with a value between 0 and 1 for `T1`, `T2` and `T3`. Response: the plan row at these values plus `reference_watch_time`, `watch_loss` and `tiers`, one object per tier with `segment`, `psi`, `state` (`free`, `binding` or `infeasible`), `change` and `price` (share of reference watch time lost by raising that tier's ψ by 0.05; `null` when that is infeasible).
+
+### POST /api/exposure/budget-sweep
+
+Body: plan reference plus `s_new` (0 to 1) and `factors` (1 to 50 multipliers of the month's budget). Response: one plan row per factor with `factor`, `budget_vnd`, `feasible` and `watch_time`.
 
 ### POST /api/exposure/seek-s-new
 

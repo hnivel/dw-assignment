@@ -35,9 +35,9 @@ All models are tactical (slide 14): middle managers use them to split a fixed mo
 | β_ic | Engagement bonus: β_max × clamp((CR_ic − CR_0) / (CR_1 − CR_0), 0, 1), where CR_ic is the view-weighted completion ratio | Q3 |
 | V_c | Σ_i v_ic over eligible creators | Computed from Q3 |
 | a_i | Audit adjustment of creator i (claw-back negative, repayment positive), frozen in the snapshot | Q2, read by Q3 |
-| B | Distributable budget: fund × (1 − reserve), 4.8 bn VND by default | Policy |
+| B | Budget of the month: B_t = fund_t × (1 − ρ) + R_{t−1}, where R_{t−1} = ρ × fund_{t−1} is the reserve held back last month (policy of last month's approved run; 0 in the first month). 4.8 bn VND in the first month and 5.0 bn VND afterwards by default. Late fraud is recovered only through a_i, never deducted from the reserve. | Policy; `snapshot.reserve_carry_in` |
 | q_c | Last month's approved RPM of category c (10,000 VND for every category in the first month of data) | Q3 (`dss_run_category_rpm` of the previous approved run) |
-| F_i | Floor of protected creator i: ⌈φ × last month's gross pay⌉, with φ = 0.9 by default | Q3; last month's pay comes from Finance (`fact_finance_payout_month`) |
+| F_i | Floor of protected creator i: ⌈φ × mean gross pay of the last three months with a payout⌉, with φ = 0.9 by default. The mean dampens the effect of a single surge month such as Tết. A run is refused before solving when Σ F_i exceeds B. | Q2 (`payout_avg3_vnd` from `fact_finance_payout_month`), Q3 |
 | P | Protected creators: eligible, Tier 1 at month start, at least n_min = 8 videos published in the month, and paid last month | Q3 |
 | Eligible | Contract `ACTIVE` at month start and no suspended day in the month | Q3 |
 
@@ -93,7 +93,9 @@ The baselines represent what a manager would do without the DSS: keep last month
 | ψ_s | Lower band factor per established tier (default 0.8 for T1, T2 and T3) | | Policy |
 | u_s | Upper band factor per established tier (default 1.2) | | Policy |
 | σ_s | Minimum share of T per established tier (default 0) | | Policy |
-| s_new | Minimum NEW share of impressions (default 10%) | | Policy |
+| d_min | Impressions each NEW creator should receive to overcome the cold start (default 500,000 at the scale of the simulation). The decision maker sets it from experience; the DSS does not estimate it. | | Policy |
+| N_NEW | Number of creators in the NEW segment at the start of the plan month | | `new_creators.sql` on `dim_creator` |
+| s_new | Minimum NEW share of impressions, derived: s_new = d_min × N_NEW / T (10.2% for June 2026) | | Derived |
 
 **Decision.** x_s, million impressions for segment s.
 
@@ -111,7 +113,7 @@ Slide 9 uses one ψ = 0.8 and one upper band of 1.2 for all tiers; the policy ho
 
 s_new_max = 1 − Σ_{s ≠ NEW} max(ψ_s L_s, σ_s T) / T.
 
-**Reported, not decided.** After solving, the plan reports for every segment the change against last month (x_s / L_s − 1), whether the segment sits at a band edge, the forecast watch time (w_s · x_s), last month's pay and the forecast pay (p_s · L_s and p_s · x_s), and the **forecast top-up**. The forecast assumes that each protected creator's merit scales with the traffic of the creator's segment: forecast top-up = Σ_i max(0, F_i − merit_i^last · x_s(i) / L_s(i)), over the protected creators of last month's approved run, with F_i = φ × last month's pay. A segment row carries a **top-up risk** flag when x_T1 < φ · L_T1. The top-up is decided by the Pay LP after the month, on real views.
+**Reported, not decided.** After solving, the plan reports for every segment the change against last month (x_s / L_s − 1), whether the segment sits at a band edge, the forecast watch time (w_s · x_s), last month's pay and the forecast pay (p_s · L_s and p_s · x_s), and the **forecast top-up**. The forecast assumes that each protected creator's merit scales with the traffic of the creator's segment: forecast top-up = Σ_i max(0, F_i − merit_i^last · x_s(i) / L_s(i)), over the protected creators of last month's approved run, with F_i = φ × the mean pay of the last three months. A segment row carries a **top-up risk** flag when x_T1 < φ · L_T1. The top-up is decided by the Pay LP after the month, on real views. The forecast top-up is reported, not constrained: a plan that lowers Tier 1 traffic can therefore leave a top-up that the Pay LP finances by lowering every rate (April 2026: 393 million VND), and the Approver judges whether that forecast is acceptable before approving the plan.
 
 ---
 
@@ -122,9 +124,11 @@ s_new_max = 1 − Σ_{s ≠ NEW} max(ψ_s L_s, σ_s T) / T.
 | Pay LP | Pay | v_ic, V_c, eligibility, protection, F_i (Q3 on `mart_creator_category_month`, `mart_creator_month`); q_c (Q3 on `dss_run_category_rpm`); a_i (Q3 on `mart_creator_month`) | `fund_vnd`, `reserve_ratio`, `floor_ratio`, `min_videos`, `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε) | `payout_run` (application database); `dss_run_category_rpm`, `dss_run_creator_category`, `dss_run_creator_payout`, `dss_kpi_result` (warehouse) |
 | B1 keep rates | Pay | v_ic, a_i, q_c | `bonus_max_ratio`, `cr_low_ratio`, `cr_high_ratio` (through v_ic) | Same tables, scenario `B1_KEEP_RPM` |
 | B2 same cut for all | Pay | v_ic, a_i, q_c | `fund_vnd`, `reserve_ratio` | Same tables, scenario `B2_UNIFORM` |
-| Plan LP | Plan | L_s, w_s, p_s of the base month (Q12 into `mart_segment_month`, read by Q13); T of the plan month (Q13 on `fact_capacity_forecast_month`); protected creators' merit and pay (`exposure_protected.sql`) | `psi`, `upper_band_ratio`, `s_new`, `fund_vnd`, `reserve_ratio`, `floor_ratio` | `exposure_plan` (application database); `dss_exposure_plan_segment` (warehouse) |
+| Plan LP | Plan | L_s, w_s, p_s of the base month (Q12 into `mart_segment_month`, read by Q13); T of the plan month (Q13 on `fact_capacity_forecast_month`); protected creators' merit and mean pay of the last three months (`exposure_protected.sql`); N_NEW (`new_creators.sql`); reserve carried in | `psi_t1..t3`, `upper_band_t1..t3`, `min_share_t1..t3`, `d_min`, `fund_vnd`, `reserve_ratio`, `floor_ratio` | `exposure_plan` (application database); `dss_exposure_plan_segment` (warehouse) |
 | What-if sweep | Plan | Plan LP inputs | Grid of s_new and ψ | Rows of (s_new, ψ, feasible, x_s, watch time, forecast top-up, change per segment); not stored |
-| Goal-seek ψ | Plan | Plan LP inputs | s_new, tier, watch-time loss limit | The largest ψ of the tier within the limit, with its plan; not stored |
+| Goal-seek ψ | Plan | Plan LP inputs | s_new, watch-time loss limit | The largest common ψ within the limit, with its plan and the feasibility limit; not stored |
+| Tier status | Plan | Plan LP inputs | s_new, ψ per tier | Per tier: free or binding or infeasible, change, and the watch time lost by raising its ψ by 0.05; not stored |
+| Budget sensitivity | Plan | Plan LP inputs | Budget factors (80% to 120%) | Optimal watch time per budget; the slope is the shadow price of the budget; not stored |
 | Goal-seek s_new | Plan | Plan LP inputs | Maximum forecast top-up, optional maximum watch-time loss | The largest s_new meeting the targets, with its plan; not stored |
 
 The KPIs of every payout run are computed by Q4 and stored in long format (one row per KPI) in `dss_kpi_result`:
@@ -168,8 +172,8 @@ All parameters of both models live in one versioned **policy** in the applicatio
 | Field | Symbol | Default | Used by |
 | --- | --- | --- | --- |
 | `fund_vnd` | fund | 5,000,000,000 VND | Pay, Plan |
-| `reserve_ratio` | ρ | 4% | Pay, Plan (B = fund × (1 − ρ) = 4.8 bn VND, stored as `distributable_vnd`) |
-| `floor_ratio` | φ | 90% | Pay (floors), Plan (forecast top-up, top-up risk) |
+| `reserve_ratio` | ρ | 4% | Pay, Plan (fund × (1 − ρ) = 4.8 bn VND, stored as `distributable_vnd`; the next month's budget adds this month's reserve) |
+| `floor_ratio` | φ | 90% | Pay (floors on the mean pay of the last three months), Plan (forecast top-up, top-up risk) |
 | `min_videos` | n_min | 8 | Pay (protection) |
 | `edu_multiplier` | μ | 1.2 | Pay |
 | `rpm_min_vnd` | r_min | 5,000 VND | Pay |
@@ -179,7 +183,7 @@ All parameters of both models live in one versioned **policy** in the applicatio
 | `psi_t1`, `psi_t2`, `psi_t3` | ψ_s | 0.8 | Plan (C3, lower band) |
 | `upper_band_t1`, `upper_band_t2`, `upper_band_t3` | u_s | 1.2 | Plan (C3, upper band) |
 | `min_share_t1`, `min_share_t2`, `min_share_t3` | σ_s | 0 | Plan (C5, minimum share of T) |
-| `s_new` | s_new | 10% | Plan |
+| `d_min` | d_min | 500,000 impressions | Plan (s_new = d_min × N_NEW / T) |
 
 A policy is identified by `POL-yyyymm` and a version number. A version is never changed; the Analyst's "Save as new version" inserts the next version. Every payout run and every plan stores the `(policy_id, version)` it used, enforced by a foreign key, so any result can be traced to the exact parameters behind it. The NEW threshold (90 days) is fixed, not a policy parameter.
 
@@ -251,7 +255,11 @@ The **what-if sweep** (`POST /api/exposure/sweep`) solves the Plan LP for every 
 
 Goal-seeking scans a grid rather than assuming monotonicity, because each LP is cheap.
 
-**Goal-seek on ψ** (`POST /api/exposure/seek-psi`): for one chosen tier, the largest ψ, scanning 0.01, 0.02, ..., 1.00, whose plan is feasible and whose watch time stays within a loss limit of the reference plan with that tier's ψ at 0; the other tiers keep the policy's ψ. The scan stops at the first ψ that fails, because a larger ψ only shrinks the feasible region and therefore cannot raise watch time. A target on a tier's traffic change is not offered: the LP keeps the tiers with low watch time per impression at their lower band, so their change equals ψ − 1 and the answer would follow from the parameter directly. On the slide 10 data with s_new = 20% and Tier 1 at ψ = 0.8: the reference plan gives 53.0 million seconds; a loss limit of 3% gives **ψ_T2 = 0.86** (51.42, −2.98%), and without a loss limit Tier 2 can keep all of its traffic (ψ_T2 = 1.0) because Tier 1 still has room above its own lower band (tests `test_seek_psi_finds_largest_psi_within_watch_loss`, `test_seek_psi_holds_other_tiers_at_policy_psi`).
+**Goal-seek on ψ** (`POST /api/exposure/seek-psi`): the largest ψ, applied to every established tier, whose watch time stays within a loss limit x% of the reference plan without lower bands (all ψ_s = 0; σ_s, u_s and the other constraints kept). Feasibility and watch time cannot improve as ψ grows, because a larger ψ only shrinks the feasible region, so the answer is found by bisection: first the largest feasible ψ (ψ_max), then the largest ψ ≤ ψ_max within the loss limit. A target on a tier's traffic change is not offered: the LP keeps the tiers with low watch time per impression at their lower band, so their change equals ψ − 1 and the answer would follow from the parameter directly. On the slide 10 data with s_new = 15%: the reference plan gives 53.5 million seconds and watch time is 55.5 − 3ψ for ψ ≥ 0.667; a loss limit of 0.5%, 1% and 1.5% gives ψ* = 0.756, 0.845 and 0.934, and ψ_max = 0.944 (test `test_common_psi_matches_spec_example`).
+
+**Tier status** (`POST /api/exposure/psi-status`): for ψ values chosen per tier (by default ψ* for every tier), the plan and, per tier, its state and price. A tier is *free* when its lower bound does not bind (protection costs nothing), *binding* when the plan holds it at max(ψ_s L_s, σ_s T), and *infeasible* when that bound exceeds u_s L_s or no plan exists. The price is the share of reference watch time lost by raising that tier's ψ by 0.05 with the other tiers unchanged. On the slide 10 data at ψ = 0.8 and s_new = 15%, Tier 2 is binding with a price of 0.28% of watch time and Tier 1 is free (tests `test_tier_status_*`). The decision maker copies the chosen values into the policy and saves a new version.
+
+**Budget sensitivity** (`POST /api/exposure/budget-sweep`): the optimal watch time for the budget scaled by each factor. The slope is the shadow price of the budget constraint, the watch time gained per additional VND; a flat part means that the bands or shares bind before the budget. On the slide 10 data at s_new = 10%, the slope is 1 million seconds per million VND up to B = 45.6, after which watch time stays at 54.6 (test `test_budget_sweep_slope_then_flat`).
 
 **Goal-seek on s_new** (`POST /api/exposure/seek-s-new`): the largest s_new, scanning 0.000, 0.001, ... up to s_new_max, whose plan is feasible with a forecast top-up at most a given amount (zero by default) and, optionally, a watch-time loss against Σ_s w_s · L_s at most a given share. On the slide 10 data with ψ = 0.8: "how large can the NEW share be without any forecast top-up?" Answer: **22%** (test `test_seek_s_new_stops_at_topup_boundary`). At 22% the plan is T1 / T2 / NEW = 5.4 / 2.4 / 2.2, and A's forecast merit is 30.0 × 5.4 / 6.0 = 27.0 M VND, exactly the floor; any larger share pushes A below it. Allowing a forecast top-up of 1.5 M VND raises the answer to 25% (`test_seek_s_new_with_topup_budget`).
 
@@ -262,16 +270,16 @@ The Payouts page compares the three scenarios of a month side by side. The demon
 | Month | Gate | NEW share of impressions | Plan | DSS budget used / below floor | B2 budget used / below floor | B1 budget used / below floor |
 | --- | --- | ---: | --- | --- | --- | --- |
 | January 2026 | PASS | 10.2% | none (first month) | 100.00% / 0 | 100.00% / 0 | 98.03% / 0 |
-| February 2026 (Tết) | PASS | 8.6% | INFEASIBLE (s_new_max 44.8%) | 100.00% / 0 | 100.00% / 50 | 131.85% / 10 |
-| March 2026 | PASS | 10.0% | OPTIMAL (s_new_max 19.1%) | 100.00% / 0 | 100.00% / 54 | 90.71% / 70 |
-| April 2026 | PASS | 11.9% | OPTIMAL (s_new_max 32.2%) | 100.00% / 0 | 100.00% / 89 | 98.26% / 93 |
-| May 2026 | PASS | 10.0% | OPTIMAL (s_new_max 31.3%) | 100.00% / 0 | 100.00% / 39 | 98.23% / 41 |
+| February 2026 (Tết) | PASS | 8.6% | INFEASIBLE (s_new 8.7%, s_new_max 44.8%) | 100.00% / 0 | 100.00% / 42 | 126.58% / 10 |
+| March 2026 | PASS | 9.4% | OPTIMAL (s_new 9.4%, s_new_max 19.1%) | 100.00% / 0 | 100.00% / 48 | 91.86% / 62 |
+| April 2026 | PASS | 12.3% | OPTIMAL (s_new 9.3%, s_new_max 31.8%) | 100.00% / 0 | 100.00% / 79 | 98.11% / 82 |
+| May 2026 | PASS | 10.3% | OPTIMAL (s_new 10.3%, s_new_max 31.7%) | 100.00% / 0 | 100.00% / 53 | 99.56% / 54 |
 
-January has no protected creators (nobody was paid in December), so no floor can be broken. In every later month the DSS spends exactly the budget and leaves no protected creator below the floor, while keeping last month's rates (B1) overspends or underspends and a uniform cut (B2) breaks between 39 and 89 floors.
+January has no protected creators (nobody was paid in December), so no floor can be broken. In every later month the DSS spends exactly the budget and leaves no protected creator below the floor, while keeping last month's rates (B1) overspends or underspends and a uniform cut (B2) breaks between 42 and 79 floors. From February the budget is 5.0 bn VND, because the reserve held back in the previous month (200 million VND) is added.
 
-**February (Tết).** Entertainment views surge between 10 and 25 February. Keeping January's rates would pay 131.85% of the budget; cutting every rate by the same factor leaves 50 protected creators below their floor. The DSS pays exactly the budget with no creator below the floor: it cuts the Entertainment rate from 9,588 to 6,486 VND (−32%, the largest change of the month), General from 9,091 to 6,150 and Music from 10,909 to 7,641, keeps Education close to January (10,040 against 10,909 VND, well above 1.2 times the General rate), and pays 189 million VND of top-up (3.9% of the budget; 96.1% of pay is earned on views).
+**February (Tết).** Entertainment views surge between 10 and 25 February. Keeping January's rates would pay 126.58% of the 5.0 bn VND budget; cutting every rate by the same factor leaves 42 protected creators below their floor. The DSS pays exactly the budget with no creator below the floor: it cuts Entertainment from 9,588 to 6,883 VND and General from 9,091 to 6,526 (both −28.2%, the largest change of the month), Music from 10,909 to 8,369 and Tech from 10,909 to 8,876, keeps Education close to January (9,972 against 10,909 VND, above 1.2 times the General rate), and pays about 141 million VND of top-up (2.8% of pay).
 
-**The infeasible February plan.** The February plan is infeasible under the slide model, and this is the intended behaviour of the model rather than a defect. The capacity forecast T for February is 1,621.0 million impressions, about 30% above January's total of 1,245.1 million, because of the Tết surge; the budget constraint C4 prices these impressions at January's pay per impression p_s. Even with every established segment at its band floor and all remaining traffic given to NEW (the cheapest segment), the forecast pay exceeds the 4.8 bn VND budget unless ψ ≤ about 0.64. With the default ψ = 0.8 no plan exists, so the plan stays a draft and February runs on organic traffic. This is a discussion point: the Plan LP's budget constraint assumes last month's rates, whereas the Pay LP will lower the rates after a surge; a surge month therefore needs either a lower ψ or a budget constraint that anticipates the rate cut.
+**The infeasible February plan.** The February plan is infeasible under the slide model, and this is the intended behaviour of the model rather than a defect. The capacity forecast T for February is 1,621.0 million impressions, about 30% above January's total of 1,245.1 million, because of the Tết surge; the budget constraint C4 prices these impressions at January's pay per impression p_s. Even with every established segment at its band floor and all remaining traffic given to NEW (the cheapest segment), the forecast pay exceeds the budget unless ψ is well below the default (about 0.64 before the reserve was carried into the budget). With the default ψ = 0.8 no plan exists, so the plan stays a draft and February runs on organic traffic. This is a discussion point: the Plan LP's budget constraint assumes last month's rates, whereas the Pay LP will lower the rates after a surge; a surge month therefore needs either a lower ψ or a budget constraint that anticipates the rate cut.
 
 ### 7.5 State of a run
 

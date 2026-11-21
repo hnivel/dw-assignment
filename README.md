@@ -78,7 +78,7 @@ Select the user in the top right corner ("Signed in as"); the workflow checks th
 
 | # | User | Page | Action | What it shows |
 | --- | --- | --- | --- | --- |
-| 1 | Lan (Analyst) | 01 Plan | Adjust ψ or the minimum share for new creators and **Save as new version** (optional); **Calculate plan** | Traffic this month (T about 1,664 M impressions), the limit for new creators (31.1% at ψ = 80%), the plan per creator group, the watch-time curves, the two goal-seeking questions |
+| 1 | Lan (Analyst) | 01 Plan | Adjust the tier floors or d_min (impressions per new creator) and **Save as new version** (optional); **Calculate plan** | Traffic this month (T about 1,664 M impressions), the minimum share for new creators (10.2%) and its limit (31.4%), the plan per creator group, the watch-time curves, the two goal-seeking questions |
 | 2 | Lan | 01 Plan | **Submit for approval** | |
 | 3 | Minh (Approver) | 01 Plan | **Approve** | Chip *Plan approved* |
 | 4 | Lan | 02 Recommender | **Run the month** | Impressions served against organic traffic per group; views respond less than proportionally |
@@ -95,18 +95,18 @@ A page-by-page description of every figure is in [docs/user-guide.md](docs/user-
 
 ## Results of the replayed history
 
-Bootstrap output with 2,000 creators and the default policy (fund 5 bn VND, reserve 4%, floor 90%, ψ = 0.8, s_new = 10%):
+Bootstrap output with 2,000 creators and the default policy (fund 5 bn VND, reserve 4% carried into the next month, floor 90% of the mean pay of the last three months, ψ = 0.8 and upper band 1.2 for every tier, d_min = 500,000 impressions per new creator):
 
 | Month | Gate | NEW share of impressions | Plan | Recommended (DSS): budget used / below floor | Same cut for all (B2) | Keep last month's rates (B1) |
 | --- | --- | ---: | --- | --- | --- | --- |
 | January 2026 | PASS | 10.2% | none (first month) | 100.00% / 0 | 100.00% / 0 | 98.03% / 0 |
-| February 2026 (Tết) | PASS | 8.6% | infeasible (s_new_max 44.8%) | 100.00% / 0 | 100.00% / 50 | 131.85% / 10 |
-| March 2026 | PASS | 10.0% | optimal (s_new_max 19.1%) | 100.00% / 0 | 100.00% / 54 | 90.71% / 70 |
-| April 2026 | PASS | 11.9% | optimal (s_new_max 32.2%) | 100.00% / 0 | 100.00% / 89 | 98.26% / 93 |
-| May 2026 | PASS | 10.0% | optimal (s_new_max 31.3%) | 100.00% / 0 | 100.00% / 39 | 98.23% / 41 |
-| June 2026 | open | 10.0% (baseline) | T 1,664.3 M impressions, s_new_max 31.1% | | | |
+| February 2026 (Tết) | PASS | 8.6% | infeasible (s_new 8.7%, s_new_max 44.8%) | 100.00% / 0 | 100.00% / 42 | 126.58% / 10 |
+| March 2026 | PASS | 9.4% | optimal (s_new 9.4%, s_new_max 19.1%) | 100.00% / 0 | 100.00% / 48 | 91.86% / 62 |
+| April 2026 | PASS | 12.3% | optimal (s_new 9.3%, s_new_max 31.8%) | 100.00% / 0 | 100.00% / 79 | 98.11% / 82 |
+| May 2026 | PASS | 10.3% | optimal (s_new 10.3%, s_new_max 31.7%) | 100.00% / 0 | 100.00% / 53 | 99.56% / 54 |
+| June 2026 | open | 10.3% (baseline) | T 1,664.3 M impressions, 341 new creators, s_new 10.2%, s_new_max 31.4% | | | |
 
-**February (Tết).** Entertainment views surge between 10 and 25 February. Keeping January's rates would cost 131.85% of the budget; cutting every rate by the same factor leaves 50 protected creators below their floor. The recommended split spends exactly the budget with no creator below the floor: it cuts the Entertainment rate most (from 9,588 to 6,486 VND, −32%, the largest rate change of the month), keeps Education close to January, and pays 189 million VND of top-up. The February **plan** is infeasible under the slide model: the capacity forecast is about 30% above January's traffic while the budget constraint prices impressions at January's pay per impression, so a plan exists only for ψ ≤ about 0.64; February therefore runs on organic traffic. This is intended behaviour and a discussion point ([docs/model-management.md](docs/model-management.md) §7.4).
+**February (Tết).** Entertainment views surge between 10 and 25 February. The budget is 5.0 bn VND (4.8 bn plus January's reserve of 200 million). Keeping January's rates would cost 126.58% of the budget; cutting every rate by the same factor leaves 42 protected creators below their floor. The recommended split spends exactly the budget with no creator below the floor: it cuts Entertainment and General most (Entertainment from 9,588 to 6,883 VND, −28.2%), keeps Education close to January (−8.6%), and pays about 141 million VND of top-up. The February **plan** is infeasible under the slide model: the capacity forecast is about 30% above January's traffic while the budget constraint prices impressions at January's pay per impression, so a plan exists only for a ψ well below the default; February therefore runs on organic traffic. This is intended behaviour and a discussion point ([docs/model-management.md](docs/model-management.md) §7.4).
 
 **Reproducibility.** Rerunning the May DSS run from its snapshot and policy reproduces all 2,530 creators with a difference of 0 VND.
 

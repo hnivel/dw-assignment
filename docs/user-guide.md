@@ -48,9 +48,9 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 | Field | Meaning |
 | --- | --- |
 | Monthly fund (VND) | The fund for the month (5,000,000,000 by default) |
-| Held back for late fraud | Reserve ρ; the distributable budget is fund × (1 − ρ) (4% by default, 4.8 bn VND distributed) |
-| Protected creators keep at least | Floor φ: a protected creator receives at least this share of last month's pay (90%) |
-| Minimum share for new creators | s_new: new creators receive at least this share of all impressions (10%) |
+| Held back for late fraud | Reserve ρ (4% by default). The month distributes fund × (1 − ρ) plus the reserve held back last month: 4.8 bn VND in the first month and 5.0 bn VND afterwards |
+| Protected creators keep at least | Floor φ: a protected creator receives at least this share of the mean pay of the last three months (90%) |
+| Impressions per new creator (d_min) | The impressions each new creator should receive to overcome the cold start, set from experience (500,000 at the scale of the simulation). The page derives the minimum share of new creators as d_min × number of new creators at month start / traffic and shows it in the indicator row. |
 | Tier table: Keeps at least, of last month | ψ_s per tier: the tier keeps at least this share of its impressions of last month (80% for each tier) |
 | Tier table: Reaches at most, of last month | u_s per tier: the tier receives at most this multiple of last month's impressions (120% for each tier) |
 | Tier table: Minimum share of all traffic | σ_s per tier: the tier receives at least this share of all impressions of the month (0%, inactive). Unlike ψ_s, this floor does not shrink when the tier loses traffic, so it prevents a tier from losing its traffic over many months. |
@@ -70,12 +70,20 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 - *Watch time against the new-creator share.* Each point is a complete plan at the policy's ψ for a minimum new-creator share from 0% to 50% (in steps of 2%); the vertical axis is total watch time in million hours. The red dashed line marks the limit s_new_max, the grey dotted line the policy's s_new. The flat part of the curve is where the minimum does not bind; beyond the limit no plan exists.
 - *Effect of the established tiers' minimum share.* The same curve with ψ = 80% and ψ = 90% for every tier (upper bands and share floors from the policy). A higher ψ protects established creators but ends the curve earlier.
 
-**Goal seeking.** Two questions that start from a target outcome and return the policy setting that achieves it:
+**Retention floors for established tiers.** Choose the retention floor ψ by the watch time it costs:
 
-- *Strongest retention for established tiers.* Choose a tier (default Tier 3) and the largest acceptable watch-time loss (default 0.1%), then press *Calculate*. The answer is the highest retention floor ψ for that tier, at the policy's s_new and with the other tiers at their policy values, whose plan loses at most that share of watch time compared with the plan without a floor for that tier. The tier then loses at most 1 − ψ of last month's traffic. The question is asked this way because the Plan LP keeps the low-watch-time tiers exactly at their lower band, so a target on a tier's traffic change would always give ψ = 1 + target and needs no calculation; the cost of the floor in watch time cannot be read off the parameter.
-- *Maximum new-creator share.* Set the forecast top-up limit (default 50 M VND; replaced by the current plan's forecast top-up once a plan is calculated) and, optionally, the watch-time loss limit against last month (default 5%; leave empty for no limit), then press *Calculate*. The answer is the highest s_new, at the policy's ψ, that meets both limits. On the worked example with no top-up allowed the answer is 22%.
+- Enter the largest acceptable watch-time loss (default 1%) and press *Find common ψ*. The page returns ψ*, the highest floor that every established tier can keep at that loss compared with the plan without floors, and the highest feasible floor. The tier table is filled with ψ*.
+- The tier table shows, per tier, the floor (editable), the planned change against last month, the state and the cost of raising that floor by 5 points. *Free* means the floor does not bind and protection costs nothing; *Binding* means the floor holds the tier up; *Not feasible* means the floor exceeds the upper band or no plan exists.
+- *Copy floors to the policy* writes the table into the policy form; *Save as new version* keeps them.
+- The chart shows watch time as a share of the plan without floors when every tier keeps the same floor, with the loss limit and ψ*.
 
-Each answer also states the watch time, the forecast top-up and the traffic change of every group. The two questions run independently. When no setting meets the target, the page states "No feasible setting meets this target. Relax the target and recalculate."
+**Watch time against the budget.** Each point is a complete plan with the budget scaled from 80% to 120%. The slope is the watch time gained per additional VND (the shadow price of the budget); a flat part means that more budget adds nothing.
+
+**Goal seeking.** A question that starts from a target outcome and returns the policy setting that achieves it:
+
+- *Maximum new-creator share.* Set the forecast top-up limit (default 50 M VND; replaced by the current plan's forecast top-up once a plan is calculated) and, optionally, the watch-time loss limit against last month (default 5%; leave empty for no limit), then press *Calculate*. The answer is the highest s_new, at the policy's bands, that meets both limits, with the equivalent number of impressions per new creator (d_min). On the worked example with no top-up allowed the answer is 22%.
+
+Each answer also states the watch time, the forecast top-up and the traffic change of every group. When no setting meets the target, the page states "No feasible setting meets this target. Relax the target and recalculate."
 
 ## 4. Recommender (step 02, during the month)
 
@@ -223,7 +231,7 @@ After the bootstrap, January to May 2026 are complete and June is open. The foll
 
 | # | User | Page | Action | What to observe |
 | --- | --- | --- | --- | --- |
-| 1 | Lan | Plan | Optionally change ψ or s_new and *Save as new version*; *Calculate plan* | T about 1,664 M impressions, limit 31.1% at ψ = 80%; the plan table and the curves; ask the two questions backwards |
+| 1 | Lan | Plan | Optionally change the floors or d_min and *Save as new version*; *Calculate plan* | T about 1,664 M impressions, 341 new creators, minimum share 10.2%, limit 31.4%; the plan table, the curves and the retention-floor panel |
 | 2 | Lan | Plan | *Submit for approval* | Status *Submitted* |
 | 3 | Minh | Plan | *Approve* | Status *Approved*; chip *Plan approved* |
 | 4 | Lan | Recommender | *Run the month* | Impressions served against organic per group; chip *Month run* |
@@ -236,4 +244,4 @@ After the bootstrap, January to May 2026 are complete and June is open. The foll
 | 11 | anyone | Pay, Payouts or Models | *Reproduce this run* | "Reproduced exactly" with the number of creators |
 | 12 | anyone | Review | | Plan against actual for June; insights |
 
-To see the February (Tết) comparison of the proposal, select February 2026 and open Pay, Payouts: keeping January's rates uses 131.85% of the budget, the same cut for all leaves 50 protected creators below their floor, and the recommended split uses 100.00% with none below the floor. On the Plan page, February shows its infeasible plan and the reason.
+To see the February (Tết) comparison of the proposal, select February 2026 and open Pay, Payouts: keeping January's rates uses 126.58% of the budget, the same cut for all leaves 42 protected creators below their floor, and the recommended split uses 100.00% with none below the floor. On the Plan page, February shows its infeasible plan and the reason.
