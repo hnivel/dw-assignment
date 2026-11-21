@@ -1,0 +1,63 @@
+\section{Introduction}
+
+%---------------------------------------------------------
+\begin{frame}{Context: a short-video platform and its creators}
+    Short-video platforms such as TikTok, YouTube Shorts and Zalo Video share one operating model: viewers scroll a feed of clips that creators upload, a recommender decides whose videos are seen, and a monthly creator fund pays the creators.
+
+    \vspace{0.3cm}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{How a creator is paid}
+                \begin{enumerate}
+                    \item The recommender places videos in feeds; one appearance is an \textbf{impression}.
+                    \item A play of at least 5 seconds is a \textbf{qualified view}.
+                    \item Creators earn per 1,000 qualified views, at a rate (\textbf{RPM}) set per content category.
+                    \item The total is bounded by the monthly fund approved by Finance.
+                \end{enumerate}
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Scale of the studied platform}
+                \small
+                \begin{tabular}{@{}rl@{}}
+                    \toprule
+                    $\sim$600 M & plays per month \\
+                    $\sim$1.5 B & feed impressions per month \\
+                    5 bn VND & creator fund per month \\
+                    4\% & reserve held back each month \\
+                    5 & content categories \\
+                    4 & segments: NEW, Tier 1, 2, 3 \\
+                    6 & source databases, 6 teams \\
+                    \bottomrule
+                \end{tabular}
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Objectives and scope of the project}
+    \begin{block}{Objective}
+        Build a decision support system that helps the platform decide, every month, \textbf{how much traffic} each creator segment receives and \textbf{how much each creator is paid}, using a data warehouse over six operational sources and two linear programming models.
+    \end{block}
+
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \textbf{Contributions}
+            \begin{itemize}
+                \item A business problem with explicit decision makers and measurable goals.
+                \item Two linear programs: the \alert{Plan LP} (traffic) and the two-stage \alert{Pay LP} (rates and top-ups).
+                \item A ClickHouse warehouse with five layers, SCD Type 2 history and a quality gate.
+                \item A model management subsystem with versioned policies, what-if, goal seeking and exact rerun.
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \textbf{Scope}
+            \begin{itemize}
+                \item No real platform data is available, so a deterministic \textbf{world simulator} writes realistic, deliberately dirty data into six real source databases.
+                \item The application covers the full monthly cycle for three roles: Analyst, Approver and Finance.
+                \item Evaluation replays January to May 2026 with 2,000 creators.
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}

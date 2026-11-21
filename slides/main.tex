@@ -1,0 +1,143 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{Madrid}
+\usefonttheme{structurebold}
+\usefonttheme[onlymath]{serif}
+
+\definecolor{BKTemplate}{rgb}{0.11765, 0.30588, 0.47451}
+\usecolortheme[named=BKTemplate]{structure}
+\setbeamercolor{title}{fg=BKTemplate,bg=} 
+\setbeamertemplate{caption}[numbered]
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{mathtools}
+\usepackage{multicol}
+\usepackage{comment}
+\usepackage{forest}
+\usepackage[linesnumbered, ruled]{algorithm2e}
+\usepackage{algorithmic}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{graphicx}
+\usepackage{diagbox}
+\usepackage{tikz}
+\usepackage{subcaption}
+% \captionsetup[subfigure]{labelsep=space}
+\usepackage{amsmath}
+\usepackage{dsfont}
+\usepackage{stmaryrd}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{array}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[style=authortitle,backend=biber]{biblatex}
+\addbibresource{thesiscite.bib}
+
+\renewcommand{\footnotesize}{\tiny}
+\newcommand{\mathbi}[1]{\boldsymbol{#1}}
+\newtheorem{proposition}{Proposition}
+
+%------------------------------------------------------------
+%This block of code defines the information to appear in the
+%Title page
+\title[Creator Resource Allocation DSS] %optional
+{\texorpdfstring{\vspace*{1cm}\\\textbf{DATA WAREHOUSE AND DECISION SUPPORT SYSTEMS}\\\textbf{Creator Resource Allocation Decision Support System}}{Creator Resource Allocation Decision Support System}}
+
+\subtitle{Planning traffic and paying short-video creators from a monthly fund}
+
+\author[Team 2] % (optional)
+{Supervisor: Associate Prof. Vo Thi Ngoc Chau\texorpdfstring{\\}{, }
+Team 2: Nguyen Thai Hoc - 2311110\texorpdfstring{\\}{, }
+Le Phan Khai Vinh - 2313914}
+
+
+\institute[HCMUT] % (optional)
+{
+  Faculty of Computer Science and Engineering,\\
+  Ho Chi Minh City University of Technology\\
+  Vietnam National University Ho Chi Minh City
+}
+
+\date[December 2026]{
+December $01^{st}$ 2026
+}
+
+
+%End of title page configuration block
+%------------------------------------------------------------
+
+
+
+%------------------------------------------------------------
+%The next block of commands puts the table of contents at the 
+%beginning of each section and highlights the current section:
+
+\AtBeginSection[]
+{
+  \begin{frame}{Table of Contents}
+    \tableofcontents[currentsection]
+  \end{frame}
+}
+%------------------------------------------------------------
+
+
+\begin{document}
+
+% The next statement creates the title page.
+\setbeamertemplate{background canvas}{
+	\includegraphics[width=\paperwidth,height=\paperheight]{Image/999-Template/FrontBackground.pdf}
+}
+\begin{frame}[plain]
+\titlepage
+\end{frame}
+
+
+% Set background for all pages
+\setbeamertemplate{background canvas}{
+	\includegraphics[width=\paperwidth,height=\paperheight]{Image/999-Template/Background.pdf}
+}
+
+
+
+\input{Content/1-Introduction}
+\input{Content/2-BusinessProblem}
+\input{Content/3-DecisionModels}
+\input{Content/4-DataManagement}
+\input{Content/5-ModelManagement}
+\input{Content/6-Application}
+\input{Content/7-Evaluation}
+\input{Content/8-Conclusion}
+
+
+
+\setbeamertemplate{footline}{}
+\begin{frame}
+    \centering
+    \vspace{1cm}
+    \textbf{\Huge{- THE END -}}\\
+    \vspace{0.2cm}
+    \textit{\Large{Thank you for your attention}}\\
+    \vspace{15pt}
+    Team 2\\[4pt]
+    Nguyen Thai Hoc - 2311110\\
+    Le Phan Khai Vinh - 2313914\\
+    \vspace{15pt}
+    Supervisor: Associate Prof. Vo Thi Ngoc Chau\\
+    \vspace{10pt}
+    \small Questions and discussion are welcome.
+\end{frame}
+
+% Uncomment this frame to show citations
+% Warning: It takes a lot of time to compile. Be carefull !!!
+\begin{frame}[allowframebreaks]{References}
+    \nocite{*}
+    \printbibliography
+\end{frame}
+
+
+\end{document}

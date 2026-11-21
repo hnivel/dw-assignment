@@ -1,0 +1,100 @@
+\section{Business Problem Definition}
+
+%---------------------------------------------------------
+\begin{frame}{Organizational context and decision makers}
+    The creator monetization team of the platform distributes a monthly creator pool. Finance decides the size of the pool ($\mathit{Fund}_t$) from revenue and costs; the DSS receives it as an input and does not model that step.
+
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}p{0.17\textwidth}p{0.36\textwidth}p{0.39\textwidth}@{}}
+        \toprule
+        \textbf{Role} & \textbf{Responsibility} & \textbf{Decision level} \\
+        \midrule
+        \textbf{Analyst} (Lan) & Sets policy parameters, runs Plan and Pay, compares scenarios with baselines, prepares the data of the month & Prepares the recommendation \\
+        \textbf{Approver} (Minh) & Explains individual payouts, approves one plan and one payout run per month & Takes the decision; never approves own work \\
+        \textbf{Finance} (Hoa) & Supplies the fund, pays creators from the approved file & Executes the decision \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \begin{alertblock}{Type of decision}
+        The decision is \textbf{tactical} (middle managers split a monthly fund), \textbf{recurring} (every month) and \textbf{semi-structured}: an optimization model solves the structured part, while people set the budget and the policy and judge the result.
+    \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Two linked monthly decisions}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{1. Plan (before the month)}
+                How many feed impressions each creator segment receives: NEW, Tier 1, Tier 2, Tier 3.
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{2. Pay (after the month)}
+                The RPM of each of the five content categories, plus a top-up for protected Tier 1 creators.
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.2cm}
+    \centering
+    \textbf{The decisions are linked: traffic decides views, and views decide pay.}
+
+    \vspace{0.3cm}
+    \small
+    \begin{tabular}{@{}p{0.27\textwidth}p{0.32\textwidth}p{0.33\textwidth}@{}}
+        \toprule
+        \textbf{Conflict} & \textbf{Naive rule A} & \textbf{Naive rule B} \\
+        \midrule
+        Budget vs.\ floors (Tet surge) & Keep last month's rates: overspend & Cut every rate equally: floors break \\
+        Short-term watch time vs.\ long-term supply of creators & Maximize watch time: NEW creators stay unseen & Give NEW creators much traffic: watch time drops \\
+        Pay on time vs.\ pay correctly & Pay on today's counts: fraud is paid & Wait for all audits: creators are paid late \\
+        \bottomrule
+    \end{tabular}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Expected goals}
+    The six goals of the decision makers are measurable, which allows each of them to become a constraint or an objective of a linear program.
+
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}lp{0.38\textwidth}p{0.42\textwidth}@{}}
+        \toprule
+        \textbf{Model} & \textbf{Goal} & \textbf{Target and formulation} \\
+        \midrule
+        Pay & Spend the budget & 99.5\% to 100\% of $B_t$; constraint $\sum_i \mathit{pay}_i = B_t$ \\
+        Pay & Keep the promise to top creators & 0 protected creators below the floor; constraint $\mathit{pay}_i \ge F_i$ \\
+        Pay & Pay for views, not cash patches & Most pay earned on views; objective $\min \sum_i u_i$ \\
+        Pay & Explain every payout & Pay = views $\times$ rate + bonus + top-up + adjustment \\
+        \midrule
+        Plan & Stay within the budget & Forecast pay plus forecast top-up $\le B_t$ \\
+        Plan & Give new creators a fair start & At least $d_{\min}$ impressions per NEW creator \\
+        Plan & Keep viewers watching & Objective $\max \sum_s w_s x_s$ (watch time) \\
+        \bottomrule
+    \end{tabular}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{What fairness means in this DSS}
+    Fairness is defined at the level of creator segments and has two components, one for each group of creators.
+
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}p{0.16\textwidth}p{0.2\textwidth}p{0.23\textwidth}p{0.32\textwidth}@{}}
+        \toprule
+        \textbf{Component} & \textbf{Protects} & \textbf{Constraint} & \textbf{Reason} \\
+        \midrule
+        \alert{Opportunity} & NEW creators (first 90 days) & $x_{\mathrm{NEW}} \ge d_{\min} \cdot N_{\mathrm{NEW}}$ & A new video needs early exposure before the recommender can estimate its quality (cold start). \\
+        \alert{Stability} & Established tiers T1, T2, T3 & $\max(\psi_s L_s, \sigma_s T) \le x_s \le \upsilon_s L_s$; floor $F_i$ for protected T1 & Traffic and income change gradually, which keeps established creators on the platform. \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \begin{itemize}
+        \item Equal sharing is not the goal: it tends to spread traffic over creators with little growth potential\footcite{wang26dynamic}.
+        \item The two components compete for the same impressions: a stronger stability guarantee leaves less room for new creators.
+        \item The LP guarantees quotas per segment; the recommender allocates within a segment.
+    \end{itemize}
+\end{frame}

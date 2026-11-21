@@ -1,0 +1,291 @@
+\section{Proposed Solution: Decision Models}
+
+%---------------------------------------------------------
+\begin{frame}{From goals to two linear programs}
+    \begin{columns}[T]
+        \begin{column}{0.5\textwidth}
+            \begin{block}{Why linear programming}
+                \begin{itemize}
+                    \item Every goal is linear in the decisions (rates, top-ups, impressions), so it becomes a constraint or the objective.
+                    \item An LP is solved to optimality in milliseconds (HiGHS), which makes what-if analysis and goal seeking interactive.
+                    \item Every payout remains explainable as views $\times$ rate plus named components.
+                \end{itemize}
+            \end{block}
+        \end{column}
+        \begin{column}{0.46\textwidth}
+            \begin{block}{Why two separate models}
+                \begin{itemize}
+                    \item Plan runs \textbf{before} the month on forecasts; Pay runs \textbf{after} it on audited views.
+                    \item They are linked only through $p_s$ (forecast pay per impression) and the floors of protected Tier 1 creators.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.05cm}
+    \begin{alertblock}{Distributable budget of month $t$}
+        \[
+            B_t = (1-\rho)\,\mathit{Fund}_t + R_{t-1}, \qquad R_{t-1} = \rho\,\mathit{Fund}_{t-1}, \qquad \rho = 4\%
+        \]
+        The reserve of last month is released into this month's budget, so the reserve only delays spending by one month. Late fraud is recovered only through the audit adjustment $a_i$ of each creator.
+    \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Pay LP: a two-stage linear program (after the month)}
+    \begin{columns}[T]
+        \begin{column}{0.55\textwidth}
+            \textbf{Stage 1: minimize the top-up}
+            \small
+            \begin{align*}
+                \min\ & \textstyle\sum_i u_i \\
+                \text{s.t. } & \textstyle\sum_c r_c V_c/1000 + \sum_i u_i + \sum_i a_i = B_t \\
+                & \textstyle\sum_c r_c v_{ic}/1000 + u_i + a_i \ge F_i, \quad i \in P \\
+                & r_{\mathrm{EDU}} \ge \mu\, r_{\mathrm{GEN}}, \quad r_c \ge r_{\min}, \quad u_i \ge 0
+            \end{align*}
+            \normalsize
+            \textbf{Stage 2: keep rates close to last month}
+            \small
+            \begin{align*}
+                \min\ & \delta \\
+                \text{s.t. } & \textstyle\sum_i u_i \le (1+\varepsilon)\, U^{*} \\
+                & |r_c - q_c| \le \delta\, q_c \quad \text{and all stage 1 constraints}
+            \end{align*}
+        \end{column}
+        \begin{column}{0.42\textwidth}
+            \scriptsize
+            \begin{tabular}{@{}lp{0.72\textwidth}@{}}
+                \toprule
+                $r_c$ & RPM of category $c$ (decision) \\
+                $u_i$ & top-up of protected creator $i$ (decision) \\
+                $v_{ic}$ & net qualified views $\times$ (1 + engagement bonus, at most 20\%) \\
+                $a_i$ & audit adjustment, frozen in the snapshot \\
+                $F_i$ & floor: $0.9 \times$ mean pay of the last three months \\
+                $P$ & protected: Tier 1 at month start, active contract, $\ge 8$ videos, paid last month \\
+                $q_c$ & last month's approved RPM \\
+                $U^{*}$ & optimum of stage 1 \\
+                & $\mu = 1.2$, $r_{\min} = 5{,}000$ VND, $\varepsilon = 1\%$ \\
+                \bottomrule
+            \end{tabular}
+
+            \vspace{0.2cm}
+            \small
+            $\mathit{pay}_i = \sum_c r_c v_{ic}/1000 + u_i + a_i$
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Pay LP: design choices and the two baselines}
+    \begin{itemize}
+        \item \textbf{Floor on a three-month mean.} A floor on last month's pay alone would carry the peak of a surge month into the next month and require large top-ups; the mean of three months smooths the peak.
+        \item \textbf{No slack on the floor.} Because the floors are hard, the quality gate checks $\sum_i F_i \le B_t$ \alert{before} solving; otherwise the Analyst lowers the floor ratio or requests a larger fund.
+        \item \textbf{Stage 2.} Among the solutions with (almost) minimal top-up, the one that changes rates least is chosen, because creators perceive sudden rate changes as unfair.
+        \item \textbf{Without constraints}, a single RPM for all categories reproduces the pro-rata split by views used by YouTube Shorts\footcite{youtube26shorts}.
+    \end{itemize}
+
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}llll@{}}
+        \toprule
+        \textbf{Scenario} & \textbf{Rule} & \textbf{Total} & \textbf{Represents} \\
+        \midrule
+        B1 keep rates & $r_c = q_c$, no top-up & floats & a manager who changes nothing \\
+        B2 same cut & $r_c = k\, q_c$, $k$ such that total $= B_t$ & exactly $B_t$ & a uniform cut \\
+        DSS & two-stage Pay LP & exactly $B_t$ & the recommendation \\
+        \bottomrule
+    \end{tabular}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Pay LP: worked example (Entertainment surges at Tet)}
+    \begin{columns}[T]
+        \begin{column}{0.4\textwidth}
+            \small
+            \textbf{Inputs} (views in millions)\\[2pt]
+            \begin{tabular}{@{}lrrr@{}}
+                \toprule
+                & ENT & EDU & GEN \\
+                \midrule
+                Last RPM & 10,000 & 12,000 & 10,000 \\
+                A (T1) & 0 & 1.5 & 1.2 \\
+                B (T2) & 2.0 & 0 & 0 \\
+                C (NEW) & 0.4 & 0.5 & 0 \\
+                \midrule
+                Total & 2.4 & 2.0 & 1.2 \\
+                \bottomrule
+            \end{tabular}
+
+            \vspace{0.2cm}
+            \scriptsize
+            Budget 48.0 mVND (fund 50.0 minus 4\% reserve, first month).
+            A is protected with a mean pay of 30.0 mVND, so $F_A = 27.0$ mVND.
+        \end{column}
+        \begin{column}{0.56\textwidth}
+            \small
+            \begin{tabular}{@{}lrrr@{}}
+                \toprule
+                & B1 keep & B2 $\times 0.8$ & \textbf{DSS LP} \\
+                \midrule
+                RPM ENT & 10,000 & 8,000 & \textbf{6,500} ($-35\%$) \\
+                RPM EDU & 12,000 & 9,600 & \textbf{10,800} ($-10\%$) \\
+                RPM GEN & 10,000 & 8,000 & \textbf{9,000} ($-10\%$) \\
+                \midrule
+                Pay A & 30.0 & 24.0 & 27.0 \\
+                Pay B & 20.0 & 16.0 & 13.0 \\
+                Pay C & 10.0 & 8.0 & 8.0 \\
+                \midrule
+                Total & \alert{60.0 (125\%)} & 48.0 (100\%) & 48.0 (100\%) \\
+                A vs.\ floor & OK & \alert{3.0 short} & OK, no top-up \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.2cm}
+    \small
+    The LP pays A exactly the floor without top-up ($1.5 \times 10{,}800 + 1.2 \times 9{,}000 = 27.0$ M), keeps EDU at $1.2\times$ GEN and places the cut on Entertainment, the category whose views surged.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Plan LP: an exposure linear program (before the month)}
+    \begin{columns}[T]
+        \begin{column}{0.56\textwidth}
+            \small
+            \begin{align*}
+                \max\ & \textstyle\sum_s w_s\, x_s && \text{watch time} \\
+                \text{s.t. } & \textstyle\sum_s x_s = T && \text{C1 traffic} \\
+                & x_{\mathrm{NEW}} \ge d_{\min}\, N_{\mathrm{NEW}} && \text{C2 opportunity} \\
+                & \max(\psi_s L_s, \sigma_s T) \le x_s \le \upsilon_s L_s && \text{C3 stability} \\
+                & \textstyle\sum_s p_s x_s + \sum_{i \in P} u_i \le B_t && \text{C4 budget} \\
+                & u_i \ge F_i - m_i\, x_{T1}/L_{T1},\ u_i \ge 0 && \text{C5 top-up} \\
+                & x_s \ge 0, \quad s \in \{\mathrm{NEW}, T1, T2, T3\}
+            \end{align*}
+        \end{column}
+        \begin{column}{0.4\textwidth}
+            \scriptsize
+            \begin{tabular}{@{}lp{0.72\textwidth}@{}}
+                \toprule
+                $x_s$ & impressions of segment $s$ (decision) \\
+                $u_i$ & forecast top-up of protected creator $i$ \\
+                $w_s$ & watch time per impression last month \\
+                $p_s$ & pay per impression at current RPM \\
+                $L_s$ & last month's impressions \\
+                $T$ & capacity forecast of this month \\
+                $m_i$ & last month's merit pay of creator $i$ \\
+                $\psi_s, \upsilon_s$ & lower and upper band per tier \\
+                $\sigma_s$ & minimum share of $T$ per tier \\
+                $d_{\min}$ & impressions per NEW creator \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.1cm}
+    \begin{block}{Hard limit, checked before solving}
+        \centering
+        $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T \;\le\; s_{\mathrm{new}}^{\max} = 1 - \sum_{s \ne \mathrm{NEW}} \max(\psi_s L_s, \sigma_s T)/T$
+    \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Plan LP: parameters and design choices}
+    \small
+    \begin{tabular}{@{}p{0.27\textwidth}p{0.65\textwidth}@{}}
+        \toprule
+        \textbf{Kind} & \textbf{Parameters} \\
+        \midrule
+        Decision variables & $x_{\mathrm{NEW}}, x_{T1}, x_{T2}, x_{T3}$; auxiliary $u_i$ (determined by $x_{T1}$) \\
+        Policy (set by people) & $d_{\min}$, $\psi_s$, $\upsilon_s$, $\sigma_s$, floor ratio $0.9$, reserve $\rho$ \\
+        Input from Finance & $\mathit{Fund}_t$ \\
+        From the warehouse & $w_s$, $p_s$, $L_s$, $T$, $N_{\mathrm{NEW}}$, $F_i$, $m_i$, $B_t$ \\
+        Derived and displayed & $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T$, $s_{\mathrm{new}}^{\max}$ \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.25cm}
+    \begin{itemize}
+        \item \textbf{$d_{\min}$ instead of a share.} The decision maker thinks in impressions per new creator, the dose that overcomes the cold start; $d_{\min}$ is set from experience, not by a model, and $N_{\mathrm{NEW}}$ is queried from the warehouse at month start.
+        \item \textbf{Per-tier bands $\psi_s, \upsilon_s$.} Each tier can receive its own protection.
+        \item \textbf{Share floor $\sigma_s$.} A band relative to last month compounds ($0.8^6 \approx 26\%$ after six months at the lower band); a share of $T$ does not.
+        \item \textbf{Top-up inside the budget (C4, C5).} A plan that cuts Tier 1 traffic is charged the top-up it will cause, so the budget is not exceeded after the month.
+    \end{itemize}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Plan LP: worked example (raising the NEW share)}
+    \small
+    Segments: A (Tier 1, protected, 6.0 M impressions, floor 27.0 mVND), B (Tier 2, 3.0 M), C (NEW, 1.0 M). $T = 10$ M, $B = 45$ mVND, $\psi = 0.8$, $\upsilon = 1.2$; $w$ = 6 / 5 / 3 s and $p$ = 5 / 4 / 3 VND per impression for T1 / T2 / NEW.
+
+    \vspace{0.2cm}
+    \setlength{\tabcolsep}{3.5pt}
+    \begin{tabular}{@{}rlllrl@{}}
+        \toprule
+        $s_{\mathrm{new}}$ & T1 / T2 / NEW (M) & A pay (mVND) & B pay (mVND) & Watch (M s) & Binding constraint \\
+        \midrule
+        10\% & 6.0 / 3.0 / 1.0 & 30.0 (0\%) & 12.0 (0\%) & 54.0 & Budget \\
+        15\% & 6.1 / 2.4 / 1.5 & 30.5 ($+1.7\%$) & 9.6 ($-20\%$) & 53.1 & Stability: T2 at lower band \\
+        20\% & 5.6 / 2.4 / 2.0 & 28.0 ($-6.7\%$) & 9.6 ($-20\%$) & 51.6 & Stability; T1 gives up traffic \\
+        25\% & 5.1 / 2.4 / 2.5 & 25.5 + \alert{1.5 top-up} & 9.6 ($-20\%$) & 50.1 & A below its floor \\
+        30\% & \multicolumn{5}{l}{\alert{infeasible}: $s_{\mathrm{new}}^{\max} = 1 - 0.8 \times 9/10 = 28\%$} \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    Maximizing watch time favours Tier 1, which converts impressions into the most watch time; the LP therefore takes traffic from Tier 2 first, down to its band. At 25\% the forecast top-up of 1.5 mVND is included in the budget constraint (total 44.1 $\le$ 45).
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{The cost of fairness}
+    \begin{columns}[T]
+        \begin{column}{0.52\textwidth}
+            \begin{tikzpicture}
+                \begin{axis}[
+                    width=\linewidth, height=5.2cm,
+                    xlabel={Minimum NEW share $s_{\mathrm{new}}$ (\%)},
+                    ylabel={Watch time (M s)},
+                    xmin=8, xmax=31, ymin=48.5, ymax=55,
+                    xtick={10,15,20,25,28},
+                    grid=major, grid style={gray!20},
+                    tick label style={font=\scriptsize}, label style={font=\scriptsize},
+                ]
+                    \addplot[thick, color=BKTemplate, mark=*] coordinates {(10,54.0) (15,53.1) (20,51.6) (25,50.1) (28,49.2)};
+                    \addplot[only marks, mark=*, color=red] coordinates {(25,50.1) (28,49.2)};
+                    \draw[dashed, red] (axis cs:28,48.5) -- (axis cs:28,55);
+                    \node[font=\scriptsize, red, anchor=west] at (axis cs:28.2,54.3) {limit};
+                \end{axis}
+            \end{tikzpicture}
+
+            \scriptsize Worked example, $\psi = 0.8$. Red: a forecast top-up is needed.
+        \end{column}
+        \begin{column}{0.45\textwidth}
+            \textbf{Cost of fairness}: watch time lost compared with the plan without the fairness constraint.
+            \begin{itemize}
+                \item \textbf{Opportunity has a measurable cost}: 10\% to 25\% NEW share reduces watch time from 54.0 to 50.1 M s ($-7.2\%$).
+                \item \textbf{Stability is cheap here}: at 15\%, raising $\psi$ from 0.8 to 0.9 halves Tier 2's loss ($-20\%$ to $-10\%$) for 0.56\% of watch time.
+                \item \textbf{The two conflict}: $s_{\mathrm{new}}^{\max}$ is 28\% at $\psi = 0.8$ and 19\% at $\psi = 0.9$.
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Choosing the tool: Excel, Power BI or a dedicated DSS}
+    \small
+    \begin{tabular}{@{}p{0.17\textwidth}p{0.24\textwidth}p{0.24\textwidth}p{0.26\textwidth}@{}}
+        \toprule
+        & \textbf{Excel} & \textbf{Power BI} & \textbf{Our DSS} \\
+        \midrule
+        Data volume & 600 M plays per month exceed 1 M rows per sheet & Large data needs pre-aggregation & Column-store warehouse over six sources \\
+        History & No row-level history & Depends on the source & SCD Type 2, audits as known at $\tau$ \\
+        Optimization & Solver handles at most 200 variables & No built-in optimization & Two LPs (HiGHS), what-if, goal seeking \\
+        Governance & Approval by e-mail & Activity log only & Roles, decision log, one approval per month \\
+        Strength & Cheapest, easiest to start & Connects sources, familiar dashboards & Built for this decision \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \begin{alertblock}{Decision}
+        The monthly decision needs data, optimization, history and approval together; only a dedicated DSS provides all four. The trade-off is the highest cost to build.
+    \end{alertblock}
+\end{frame}

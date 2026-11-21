@@ -1,0 +1,82 @@
+%---------------------------------------------------------
+% Below box
+%---------------------------------------------------------
+\begin{frame}{Problem}
+    \begin{itemize}
+        \item Cloud applications must move and process \textbf{millions of events per second} reliably and with low latency.
+        \item Most tutorials teach how to \emph{use} a streaming platform, not how it \emph{works}. Engineers are left with open questions:
+        \begin{itemize}
+            \item Why is a log-based broker so fast on ordinary hardware?
+            \item How is data kept safe when a node fails, and what does it cost?
+            \item What do at-least-once and exactly-once really mean?
+            \item What happens to consumers during a rebalance?
+            \item When is Kafka the right choice, and when is an alternative or a managed service better?
+        \end{itemize}
+    \end{itemize}
+
+    \vspace{0.2cm}
+    \begin{block}{Research question}
+        How do streaming platforms achieve \textbf{scalability, durability and fault tolerance}, and what are the trade-offs between Kafka, its alternatives and cloud-managed services?
+    \end{block}
+\end{frame}
+
+
+
+%---------------------------------------------------------
+% Two boxes for comparison
+%---------------------------------------------------------
+\begin{frame}{Motivation}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{From our project}
+                \begin{itemize}
+                    \item Lag spikes during bursts.
+                    \item Pauses after a consumer pod was killed.
+                    \item Possible duplicate events.
+                    \item Throughput limited by partitions.
+                \end{itemize}
+                Understanding the internals explains \textbf{why} we saw these results.
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Why now}
+                \begin{itemize}
+                    \item The ecosystem changes fast (Kafka 4.x runs without ZooKeeper).
+                    \item Many Kafka-compatible and cloud-managed options exist.
+                    \item Streaming links to course chapters 3, 5, 6, 9 and 10.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.2cm}
+    \begin{alertblock}{Goal}
+        Give the class enough understanding of the design trade-offs to \textbf{choose and operate} a streaming platform in the cloud.
+    \end{alertblock}
+\end{frame}
+
+
+
+%---------------------------------------------------------
+% Citation
+%---------------------------------------------------------
+
+% Without figure
+\begin{frame}{Related Works}
+    Recent approaches combine audio and visual cues for better accuracy \footcite{zhou2022avs}.
+    
+    \begin{itemize}
+        \item Array processing improves robustness in reverberant rooms\footcite{zhou2022avs}.
+    \end{itemize}
+\end{frame}
+
+% With figure
+\begin{frame}{Attention-based late fusion: Pixel-wise spatial attention}
+    \begin{figure}
+        \centering
+        \includegraphics[width=0.7\linewidth]{Image/3-Related-work/AVSBench-baseline.png}
+        \caption{Audio–visual segmentation (AVSBench baseline), ECCV 2022\footnotemark}
+        \label{fig:3-related-works-avsbench-baseline}
+    \end{figure}
+    \footnotetext{\cite{zhou2022avs}}
+\end{frame}

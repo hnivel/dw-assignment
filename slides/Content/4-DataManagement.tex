@@ -1,0 +1,299 @@
+\section{Proposed Solution: Architecture and Data Management}
+
+%---------------------------------------------------------
+\begin{frame}{DSS architecture: from six sources to one decision}
+    \centering
+    \includegraphics[width=0.8\textwidth]{Image/4-DataManagement/architecture.png}
+
+    \raggedright\small
+    Three subsystems: \textbf{data management} (ClickHouse warehouse), \textbf{model management} (LPs, policies and runs in PostgreSQL) and the \textbf{user interface} for the three decision makers. The world simulator exists only for the demonstration.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Monthly cycle and DSS characteristics}
+    \begin{columns}[T]
+        \begin{column}{0.5\textwidth}
+            \small
+            \begin{tabular}{@{}lp{0.68\textwidth}@{}}
+                \toprule
+                \textbf{Step} & \textbf{What happens} \\
+                \midrule
+                1 Plan & Before the month: the Analyst saves a policy and calculates the plan; the Approver approves one plan. \\
+                2 Recommender & During the month: the recommender serves the approved impressions. \\
+                3 Pay & After month close: load, freeze, quality gate, three payout scenarios, approval, payment. \\
+                4 Review & Plan against actual; recalibrate next month. \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+        \begin{column}{0.46\textwidth}
+            \begin{block}{A compound DSS}
+                \small
+                \begin{itemize}
+                    \item Data-driven (warehouse) and model-driven (two LPs).
+                    \item Covers all decision phases: intelligence, design, choice, implementation.
+                    \item Sequential decisions: Plan feeds Pay.
+                    \item People keep control: they set the knobs, rerun and approve.
+                \end{itemize}
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.2cm}
+    \small
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{@{}llll@{}}
+        \toprule
+        \textbf{Descriptive} & \textbf{Diagnostic} & \textbf{Predictive} & \textbf{Prescriptive} \\
+        \midrule
+        Comparison of runs & Explanation of one payout & Forecast pay and top-up & Plan LP and Pay LP \\
+        \bottomrule
+    \end{tabular}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Data management: seven design ideas}
+    The models need, every month, a small set of trustworthy numbers that originate in six databases owned by six teams, none of which was designed for this purpose.
+
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}rlp{0.62\textwidth}@{}}
+        \toprule
+        \# & \textbf{Idea} & \textbf{Summary} \\
+        \midrule
+        1 & Sources & Six databases, six designs, read as of a cut-off time $\tau$ \\
+        2 & Layers and cleaning & raw $\to$ stg $\to$ core $\to$ mart $\to$ dss; bad rows kept with a reason and retried \\
+        3 & Star schema & One central fact at creator $\times$ category $\times$ day with three dimensions \\
+        4 & Creator history & Every tier change and graduation from NEW kept with validity dates (SCD Type 2) \\
+        5 & As known at payout & Every audit revision kept with its recording time, so any payout can be reproduced \\
+        6 & Storage & A column store for facts and results; a relational database for runs and approvals \\
+        7 & Quality gate & No approval without a passed data-quality check \\
+        \bottomrule
+    \end{tabular}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Idea 1: six sources, six different designs}
+    \scriptsize
+    \begin{tabular}{@{}lp{0.17\textwidth}p{0.15\textwidth}p{0.55\textwidth}@{}}
+        \toprule
+        \# & \textbf{Source} & \textbf{Engine} & \textbf{What is different} \\
+        \midrule
+        S1 & Video Analytics & PostgreSQL & Time as epoch ms; duration in seconds; completion in \%; duplicate events; creator id \texttt{123} \\
+        S2 & Content Distribution & MySQL & camelCase; Vietnam-time \texttt{DATETIME}; JSON columns; upper-case video id; no creator id \\
+        S3 & Trust \& Safety & PostgreSQL & PascalCase; day as \texttt{INT 20260901}; verdict OK / SUSPICIOUS / BANNED; creator \texttt{cr\_000123}; corrections are new revisions \\
+        S4 & Creator CRM & MySQL & Rows overwritten (no history); tier Gold / Silver / Bronze; gender M / Nam / F / Nu; \texttt{1900-01-01} = unknown \\
+        S5 & Finance & MySQL (legacy) & Dates as text \texttt{dd/MM/yyyy}; reserve \texttt{4} means 4\%; corrections overwrite the month \\
+        S6 & Reference & PostgreSQL & Maintained by hand: extra spaces, mixed case, decomposed Unicode \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \small
+    The heterogeneity is deliberate, because it is what an integration layer must absorb in practice. The same creator appears as \texttt{123}, \texttt{cr\_000123} and \texttt{CR000123}; the same instant appears as \texttt{1771039200000} (UTC epoch ms) and \texttt{2026-02-14 10:20:00} (Vietnam time without zone).
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Acquisition: one batch per month, as known at $\tau$}
+    \begin{itemize}
+        \item ClickHouse reads the sources directly through its PostgreSQL and MySQL database engines, so no intermediate files are produced.
+        \item Cut-off $\tau$: noon UTC on the third day after month end, the moment when most audits of the month are in.
+        \item \textbf{As-of filter}: only rows stamped at or before $\tau$ are copied, so the warehouse sees the sources exactly as they were at $\tau$.
+        \item \textbf{Large tables}: incremental over a 60-day look-back with an anti-join, so a late row for a past day still arrives and no row is copied twice.
+        \item \textbf{Small tables}: full copy, skipped when the row count and the sum of row hashes are unchanged.
+        \item A batch is \alert{idempotent}: running it again with the same $\tau$ copies nothing and leaves every core table unchanged.
+    \end{itemize}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{One ETL batch and the monthly snapshot}
+    \centering
+    \includegraphics[height=0.68\textheight]{Image/4-DataManagement/etl-flow.png}
+
+    \small
+    Dimensions are loaded before facts, so the creator version a fact needs exists when the fact arrives. Freezing the month runs Q1 and Q2 (inputs as known at $\tau$) and Q9 (quality gate).
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Idea 2: five layers, from raw copy to model results}
+    \small
+    \begin{tabular}{@{}lp{0.33\textwidth}p{0.33\textwidth}p{0.16\textwidth}@{}}
+        \toprule
+        \textbf{Layer} & \textbf{Content} & \textbf{Reason} & \textbf{Read by} \\
+        \midrule
+        raw & 15 tables: untouched copies of the source rows with batch id & Any number traces back to its source row; cleaning can be replayed without reading the sources again & ETL \\
+        stg & 15 views that standardize ids, time, units, codes; table \texttt{stg\_rejected} & Each cleaning rule exists in one place and stores no data & ETL \\
+        core & Star schema: facts and SCD Type 2 dimensions & One meaning of view, creator, tier and segment & Snapshot queries, analysts \\
+        mart & Monthly inputs frozen per snapshot at $\tau$; quality-gate results & Models run on a few thousand fixed rows; every run is reproducible & Pay LP, Plan LP, gate \\
+        dss & Results per run: rates, payouts, plans, KPIs, settlement ledger & Results are never overwritten; the ledger feeds the next snapshot & Application, next snapshot \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.2cm}
+    \scriptsize Run status, approvals and the decision log are stored in the PostgreSQL application database, not in the warehouse.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Cleaning, rejected rows and month rebuilds}
+    \begin{columns}[T]
+        \begin{column}{0.5\textwidth}
+            \scriptsize
+            \begin{tabular}{@{}p{0.3\textwidth}p{0.62\textwidth}@{}}
+                \toprule
+                \textbf{Problem} & \textbf{Rule in stg} \\
+                \midrule
+                Creator id & \texttt{123}, \texttt{cr\_000123} $\to$ \texttt{CR000123} \\
+                Time & UTC instants, Vietnam days, \texttt{yyyymm} months \\
+                Units & seconds $\to$ ms; percent $\to$ ratio \\
+                Codes & Gold $\to$ T1, BANNED $\to$ SUSPENDED \\
+                Category & via \texttt{map\_category}; unknown $\to$ GENERAL, flagged \\
+                Sentinel & \texttt{1900-01-01} $\to$ NULL \\
+                Duplicates & kept in raw, counted once in core \\
+                Personal data & moved to restricted \texttt{dim\_creator\_pii} \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+        \begin{column}{0.47\textwidth}
+            \small
+            \begin{block}{\texttt{stg\_rejected} and retry}
+                Rows that cannot load are kept with a rule (\texttt{NO\_CREATOR}, \texttt{BAD\_DATE}, \texttt{BAD\_CODE}, \texttt{BAD\_AMOUNT}), a reason and the raw row as JSON. Every later batch retries them; a resolved row gets a new version, never a deletion. Check per batch: raw $=$ core $+$ rejected.
+            \end{block}
+            \begin{block}{A month rebuilt as one piece}
+                When Finance re-sends a month, the month is rebuilt in a temporary table and swapped in with \texttt{REPLACE PARTITION}, so readers never see half old and half new data.
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Following one play through the layers}
+    \small
+    \begin{tabular}{@{}lp{0.38\textwidth}p{0.45\textwidth}@{}}
+        \toprule
+        \textbf{Layer} & \textbf{Record} & \textbf{What happened} \\
+        \midrule
+        raw & creator \texttt{123}, video \texttt{v000000077}, ts \texttt{1771039200000}, watched 12 s & Copied exactly as S1 sent it \\
+        stg & \texttt{CR000123}, 2026-02-14 03:20 UTC, 12,000 ms, qualified & Id standardized, UTC, ms; a play of $\ge 5$ s is qualified. Unknown video $\to$ \texttt{stg\_rejected} (\texttt{NO\_CREATOR}) \\
+        core & \texttt{fact\_creator\_category\_daily}: key of the Tier 2 version, ENT, 14 Feb & The fact points to the creator version valid on its day \\
+        mart & \texttt{CR000123}, ENT, Feb 2026: net qualified views & All days added up and frozen at $\tau$; models read only this layer \\
+        dss & RPM ENT 6,500; 22,800 views $\times$ 6,500 / 1,000 = 148,200 VND & Stored with the run identifier \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.2cm}
+    \scriptsize The mart and dss figures are illustrative. Daily facts are built from the complete daily rollups of S1 and S2; the event tables are samples.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}[fragile]{Idea 3: star schema}
+    \centering
+    \includegraphics[width=0.84\textwidth]{Image/4-DataManagement/star-schema.png}
+
+    \vspace{0.1cm}
+    \raggedright
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \small
+            \begin{itemize}
+                \item Grain: one row per creator version $\times$ category $\times$ day.
+                \item A tier change adds one dimension row instead of rewriting facts.
+                \item Six extra analyses (X1 to X6) ran without a schema change.
+            \end{itemize}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \small
+            Views by tier are one join and one sum:
+\begin{semiverbatim}\scriptsize
+SELECT tier, sum(views)
+FROM fact_creator_category_daily
+JOIN dim_creator USING (creator_key)
+GROUP BY tier
+\end{semiverbatim}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Idea 4: creator history with SCD Type 2}
+    \small
+    The CRM overwrites the tier, but the DSS needs the tier \textbf{at month start} (protection) and \textbf{on each day} (reporting). \texttt{dim\_creator} therefore opens a new version with validity dates on every change, and a graduation version when a creator leaves NEW after 90 days.
+
+    \vspace{0.1cm}
+    \centering
+    \includegraphics[width=0.78\textwidth]{Image/4-DataManagement/scd2-timeline.png}
+
+    \raggedright
+    \begin{alertblock}{Consequence}
+        \small
+        Facts are keyed with an \texttt{ASOF} join at load time. The February payout uses the version valid on 1 February (Tier 2), so \texttt{CR000123} is \textbf{not protected in February}, although the CRM already shows Gold.
+    \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Idea 5: pay only checked views, as known at $\tau$}
+    \centering
+    \includegraphics[width=0.66\textwidth]{Image/4-DataManagement/audit-timeline.png}
+
+    \raggedright
+    \small
+    Audits finish 1 to 13 days after the traffic day. Every revision is kept with \texttt{recorded\_at}; a day without an audit by $\tau$ is \textbf{held} and paid next month; a banned day is \textbf{blocked}. The settlement ledger records PAID, HELD, RELEASED and ADJUSTED days.
+
+    \vspace{0.1cm}
+    \begin{block}{Audit adjustment, frozen in the snapshot}
+        \small
+        $a_i = (2{,}000 \times (1 - 0.20) - 2{,}000)/1{,}000 \times 14{,}520 = -5{,}808$ VND; a later correction of the view count does not change it.
+    \end{block}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Idea 6: two stores, each for what it does best}
+    \small
+    \begin{tabular}{@{}p{0.16\textwidth}p{0.38\textwidth}p{0.38\textwidth}@{}}
+        \toprule
+        & \textbf{ClickHouse 24.8 (warehouse)} & \textbf{PostgreSQL 16 (application)} \\
+        \midrule
+        Holds & raw, stg, dimensions, facts, marts, results, ledger, KPIs (43 tables, 18 views) & Users, snapshots, policies, runs, plans, decision log (6 tables) \\
+        Workload & Monthly scans over event-scale data; append-only loads & Few rows whose status changes; concurrent approvals \\
+        Features used & Columnar compression, monthly partitions, sort keys on creator and date, \texttt{REPLACE PARTITION}, \texttt{ASOF} joins & Transactions, row locks, foreign keys, check constraints, partial unique index \\
+        Trade-off & No in-place update: a changed row is inserted with a higher \texttt{\_version} and read with \texttt{FINAL} & Unsuited to scanning hundreds of millions of rows \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \begin{alertblock}{Why the split}
+        The partial unique index guarantees \textbf{one approved payout run per month}, even when two people approve at the same instant; the warehouse cannot enforce this. The two stores share identifiers only.
+    \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Idea 7: no approval without a passed quality gate}
+    \begin{columns}[T]
+        \begin{column}{0.6\textwidth}
+            \scriptsize
+            \begin{tabular}{@{}rp{0.5\textwidth}ll@{}}
+                \toprule
+                \# & \textbf{Check} & \textbf{Limit} & \textbf{Severity} \\
+                \midrule
+                1 & Events without a known creator & 0 & WARN \\
+                2 & View counts consistent between layers & 0 & FAIL \\
+                3 & Unmapped categories & 2\% & FAIL \\
+                4 & Reasonable budget; $\sum_i F_i \le B_t$ & 0 & FAIL \\
+                5 & Pending-audit share & 10\% & WARN \\
+                6 & Duplicate run identifiers & 0 & FAIL \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+        \begin{column}{0.37\textwidth}
+            \small
+            \begin{enumerate}
+                \item Bad rows go to \texttt{stg\_rejected}.
+                \item Freezing the month runs the six checks (Q9).
+                \item Results stored in \texttt{mart\_dq\_result}.
+                \item Approval of a run on a failed snapshot is refused (HTTP 409).
+            \end{enumerate}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.3cm}
+    \small
+    Check 4 verifies that the month has a budget, a reserve between 0 and 10\% and a fund within 30\% of last month; it is extended with $\sum_i F_i \le B_t$, because the floors have no slack. In the demonstration every month passes; about 2\% of qualified views are pending and 2.6\% are invalid.
+\end{frame}

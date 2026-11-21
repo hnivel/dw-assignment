@@ -1,0 +1,173 @@
+\section{Application Development}
+
+%---------------------------------------------------------
+\begin{frame}{Technology stack and deployment}
+    \small
+    \begin{tabular}{@{}lp{0.3\textwidth}p{0.45\textwidth}@{}}
+        \toprule
+        \textbf{Container} & \textbf{Technology} & \textbf{Role} \\
+        \midrule
+        \texttt{clickhouse} & ClickHouse 24.8 & Warehouse \texttt{dw}; reads the six sources through database engines \\
+        \texttt{postgres} & PostgreSQL 16 & Application database \texttt{dss}; sources S1, S3, S6 \\
+        \texttt{mysql} & MySQL 8.0 & Sources S2, S4, S5 \\
+        \texttt{be} & Python 3.12, FastAPI, SciPy (HiGHS) & HTTP API, ETL, solvers, simulator, bootstrap \\
+        \texttt{fe} & React 19, Vite, Ant Design, Recharts, nginx & User interface \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{One command to run}
+                \small
+                \texttt{docker compose up} starts five containers; the bootstrap replays January to May 2026 for 2,000 creators in about 75 seconds and leaves June open for the demonstration.
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Why these choices}
+                \small
+                Open-source engines that match the two workloads; HiGHS solves each LP in milliseconds; Docker makes the demonstration reproducible on any machine.
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{User interface: one page per step of the monthly cycle}
+    \begin{columns}[T]
+        \begin{column}{0.62\textwidth}
+            \centering
+            \includegraphics[width=\textwidth]{Image/6-Application/ui-plan.png}
+        \end{column}
+        \begin{column}{0.35\textwidth}
+            \small
+            \begin{itemize}
+                \item Left rail: 01 Plan, 02 Recommender, 03 Pay (Month data, Payouts), 04 Review, Models.
+                \item Progress chips show the state of the month.
+                \item The signed-in role decides which actions are shown.
+                \item \textbf{Plan page}: capacity $T$ = 1,664.3 M, hard limit 31.1\%, policy form, last month per segment.
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+% TODO: screenshot after UI update (d_min input, psi panel, fund chart)
+\begin{frame}{Plan page after the specification update}
+    \begin{columns}[T]
+        \begin{column}{0.32\textwidth}
+            \begin{block}{$d_{\min}$ input}
+                \small
+                Impressions per NEW creator; shown next to it: derived $s_{\mathrm{new}}$, creators covered, $s_{\mathrm{new}}^{\max}$ and the watch time traded off.
+            \end{block}
+        \end{column}
+        \begin{column}{0.32\textwidth}
+            \begin{block}{$\psi$ panel}
+                \small
+                Loss limit $x\%$ $\to$ common $\psi^{*}$ by bisection; per-tier table with change bar, slider, status light and price of $+0.05\,\psi_s$.
+            \end{block}
+        \end{column}
+        \begin{column}{0.32\textwidth}
+            \begin{block}{Fund chart}
+                \small
+                Optimal watch time against the budget around its current value ($\pm 20\%$); the slope is the shadow price of the budget.
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.3cm}
+    \centering
+    \fbox{\parbox[c][2.6cm][c]{0.9\textwidth}{\centering\large\textcolor{gray}{Screenshot placeholder: the updated Plan page will be inserted after the user interface update.}}}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Pay, step 1: Month data and the quality gate}
+    \begin{columns}[T]
+        \begin{column}{0.62\textwidth}
+            \centering
+            \includegraphics[width=\textwidth]{Image/6-Application/ui-pay-data.png}
+        \end{column}
+        \begin{column}{0.35\textwidth}
+            \small
+            \begin{itemize}
+                \item \textbf{Load from sources}: ETL as of $\tau$.
+                \item \textbf{Freeze month and run checks}: snapshot plus the six checks with value, limit and result.
+                \item Rows set aside per source and reason, retried by every later load.
+                \item Rows received, set aside and accepted per source table.
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Pay, step 2: compare, explain, approve and pay}
+    \begin{columns}[T]
+        \begin{column}{0.62\textwidth}
+            \centering
+            \includegraphics[width=\textwidth]{Image/6-Application/ui-pay-payouts.png}
+        \end{column}
+        \begin{column}{0.35\textwidth}
+            \small
+            \begin{itemize}
+                \item Three approaches side by side: Recommended (Pay LP), Same cut for all (B2), Keep last month's rates (B1).
+                \item A red value marks a broken rule.
+                \item Clicking a creator explains the payout: earned on views, top-up, fraud correction, per category.
+                \item Submit, approve, pay, download, reproduce.
+            \end{itemize}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Review and Models pages}
+    \begin{columns}[T]
+        \begin{column}{0.49\textwidth}
+            \centering
+            \includegraphics[width=\textwidth]{Image/6-Application/ui-review.png}
+
+            \small
+            \textbf{Review}: planned against delivered impressions and forecast against actual pay per segment; insights such as Tier 1 retention, traffic concentration (Gini) and payout by province.
+        \end{column}
+        \begin{column}{0.49\textwidth}
+            \centering
+            \includegraphics[width=\textwidth]{Image/6-Application/ui-models.png}
+
+            \small
+            \textbf{Models}: model cards, policy versions, run registry with \emph{Reproduce}, and the decision log of the month.
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Demonstration: one complete month (June 2026)}
+    \small
+    \begin{tabular}{@{}rllp{0.47\textwidth}@{}}
+        \toprule
+        \# & \textbf{User} & \textbf{Page} & \textbf{Action and observation} \\
+        \midrule
+        1 & Lan & Plan & Adjust policy, save a version, calculate the plan; ask the questions backwards \\
+        2 & Minh & Plan & Approve the submitted plan \\
+        3 & Lan & Recommender & Run the month: impressions served against organic per segment \\
+        4 & Lan & Month data & Load from sources, freeze, gate \emph{Passed} \\
+        5 & Lan & Payouts & Calculate; only \emph{Recommended} spends 100\% with nobody below the floor \\
+        6 & Hoa & Payouts & No approval button: Finance cannot approve \\
+        7 & Minh & Payouts & Approve; a second approval in June is refused \\
+        8 & Hoa & Payouts & Pay creators, download the payout file \\
+        9 & anyone & Models & Reproduce the run: ``Reproduced exactly'' \\
+        10 & anyone & Review & Plan against actual and insights \\
+        \bottomrule
+    \end{tabular}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Implementation issues and how they were resolved}
+    \small
+    \begin{itemize}
+        \item \textbf{Time zones}: naive MySQL and PostgreSQL times are Vietnam local time, epoch milliseconds are UTC; each source therefore needs its own conversion rule.
+        \item \textbf{Type surprises}: MySQL \texttt{DECIMAL} arrives as a string; \texttt{1900-01-01} overflows the ClickHouse \texttt{Date} type and requires \texttt{Date32}.
+        \item \textbf{Order of operations}: the CRM overwrites rows, so the ETL of month $m$ must run before month $m+1$ is simulated; the API enforces this order.
+        \item \textbf{Append-only store}: updates are new row versions, read with \texttt{FINAL}, or whole partitions are swapped.
+        \item \textbf{Exact rerun} requires every input to be frozen, including the audit adjustment.
+        \item \textbf{Testing}: unit tests reproduce every worked example of the models; integration tests reproduce the data-management examples (layers, SCD Type 2, held views, $-5{,}808$ VND adjustment, month swap).
+    \end{itemize}
+\end{frame}

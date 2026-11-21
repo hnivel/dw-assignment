@@ -1,0 +1,234 @@
+\section{Proposed Solution: Model Management}
+
+%---------------------------------------------------------
+\begin{frame}{Model base, model directory and model execution}
+    \small
+    \begin{tabular}{@{}p{0.15\textwidth}p{0.2\textwidth}p{0.3\textwidth}p{0.25\textwidth}@{}}
+        \toprule
+        \textbf{Model} & \textbf{Decides} & \textbf{Inputs (queries)} & \textbf{Outputs} \\
+        \midrule
+        Pay LP & $r_c$, $u_i$ & $v_{ic}$, $a_i$, $F_i$, $P$, $q_c$ (Q3 on the marts) & \texttt{payout\_run}; rates, payouts, KPIs \\
+        B1 keep rates & nothing ($r_c = q_c$) & $v_{ic}$, $a_i$, $q_c$ & same tables, own scenario \\
+        B2 same cut & one factor $k$ & $v_{ic}$, $a_i$, $q_c$, $B_t$ & same tables, own scenario \\
+        Plan LP & $x_s$ ($u_i$ auxiliary) & $L_s$, $w_s$, $p_s$ (Q12), $T$ (Q13), protected creators & \texttt{exposure\_plan}; plan segments \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Execution}
+                \small
+                DSS, B2 and B1 run on \textbf{one frozen snapshot} with one policy version, so the three runs are directly comparable.
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Linking}
+                \small
+                The approved plan's traffic becomes the views that Pay settles after the month; the paid amounts return through Finance as next month's floors.
+            \end{block}
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Policies and versions}
+    All parameters of both models live in one \textbf{policy}, identified by \texttt{POL-yyyymm} and a version number. A version is never changed: every edit inserts a new version.
+
+    \vspace{0.2cm}
+    \scriptsize
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{tabular}{@{}lll@{}}
+                \toprule
+                \textbf{Parameter} & \textbf{Default} & \textbf{Model} \\
+                \midrule
+                Fund $\mathit{Fund}_t$ & 5 bn VND & Pay, Plan \\
+                Reserve $\rho$ & 4\% & Pay, Plan \\
+                Floor ratio & 0.9 of 3-month mean & Pay, Plan \\
+                Min.\ videos $n_{\min}$ & 8 & Pay \\
+                EDU priority $\mu$ & 1.2 & Pay \\
+                Min.\ rate $r_{\min}$ & 5,000 VND & Pay \\
+                Max.\ bonus $\beta_{\max}$ & 20\% & Pay \\
+                Stage 2 tolerance $\varepsilon$ & 1\% & Pay \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{tabular}{@{}lll@{}}
+                \toprule
+                \textbf{Parameter} & \textbf{Default} & \textbf{Model} \\
+                \midrule
+                Lower band $\psi_s$ & 0.8 per tier & Plan \\
+                Upper band $\upsilon_s$ & 1.2 per tier & Plan \\
+                Share floor $\sigma_s$ & 0 (inactive) & Plan \\
+                NEW dose $d_{\min}$ & set by decision maker & Plan \\
+                Loss limit $x\%$ & panel input & Plan \\
+                \bottomrule
+            \end{tabular}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.3cm}
+    \small
+    Every run and every plan stores the \texttt{(policy\_id, version)} it used (foreign key), so any result can be traced to the exact parameters behind it. The $\psi$ panel also stores $x\%$, the chosen $\psi_s$, $W_{\mathrm{ref}}$, the time and the user.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{What-if and sensitivity analysis}
+    \begin{columns}[T]
+        \begin{column}{0.52\textwidth}
+            \begin{tikzpicture}
+                \begin{axis}[
+                    width=\linewidth, height=5.2cm,
+                    xlabel={Distributable budget $B$ (mVND)},
+                    ylabel={Optimal watch time (M s)},
+                    xmin=42, xmax=48, ymin=50, ymax=55.5,
+                    grid=major, grid style={gray!20},
+                    tick label style={font=\scriptsize}, label style={font=\scriptsize},
+                ]
+                    \addplot[thick, color=BKTemplate, mark=*] coordinates {(43.2,51.0) (44.4,53.4) (45.6,54.6) (48,54.6)};
+                    \draw[dashed, red] (axis cs:43.2,50) -- (axis cs:43.2,55.5);
+                    \node[font=\scriptsize, red, rotate=90] at (axis cs:42.6,52.7) {infeasible};
+                    \addplot[only marks, mark=square*, color=red] coordinates {(45,54.0)};
+                    \node[font=\scriptsize, anchor=north west] at (axis cs:45,54.0) {current};
+                \end{axis}
+            \end{tikzpicture}
+
+            \scriptsize Plan LP on the worked example, $s_{\mathrm{new}} = 10\%$; each point is one solve.
+        \end{column}
+        \begin{column}{0.45\textwidth}
+            \small
+            \textbf{Fund $\to$ watch time.} The slope is the \textbf{shadow price} of the budget constraint\footcite{chiefari26replenishable}: here 1 M s of watch time per additional mVND up to 45.6, then flat at 54.6, because the band of Tier 2 binds and more money buys nothing.
+
+            \vspace{0.2cm}
+            \textbf{What-if sweep.} The Plan page solves the LP for $s_{\mathrm{new}}$ from 0\% to 50\% in steps of 2\%, at the policy's $\psi$ and at $\psi = 0.8$ and $0.9$. Each LP takes about a millisecond.
+        \end{column}
+    \end{columns}
+
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Goal seeking: from a target outcome back to a policy}
+    \small
+    \textbf{Step 1, one number.} The decision maker states the largest acceptable watch-time loss $x\%$ against $W_{\mathrm{ref}}$, the plan without lower bands. The DSS finds the largest common $\psi^{*}$ with $1 - W(\psi^{*})/W_{\mathrm{ref}} \le x\%$ by \textbf{bisection}, which is valid because $W$ never increases when $\psi$ increases.
+
+    \vspace{0.2cm}
+    \begin{columns}[T]
+        \begin{column}{0.5\textwidth}
+            \scriptsize
+            \begin{tabular}{@{}lllr@{}}
+                \toprule
+                $\psi$ & T1 / T2 / NEW (M) & Watch & Loss \\
+                \midrule
+                $\le 0.667$ & 6.5 / 2.0 / 1.5 & 53.5 & 0\% \\
+                0.80 & 6.1 / 2.4 / 1.5 & 53.1 & 0.75\% \\
+                0.90 & 5.8 / 2.7 / 1.5 & 52.8 & 1.31\% \\
+                0.944 (max) & 5.67 / 2.83 / 1.5 & 52.67 & 1.56\% \\
+                \bottomrule
+            \end{tabular}
+
+            \vspace{0.1cm}
+            Worked example, $s_{\mathrm{new}} = 15\%$.
+        \end{column}
+        \begin{column}{0.46\textwidth}
+            \scriptsize
+            \begin{tabular}{@{}rr@{}}
+                \toprule
+                Loss limit $x$ & Answer $\psi^{*}$ \\
+                \midrule
+                0.5\% & 0.756 \\
+                1.0\% & 0.845 \\
+                1.5\% & 0.934 \\
+                \bottomrule
+            \end{tabular}
+
+            \vspace{0.2cm}
+            \small
+            \textbf{Second question}: the largest NEW share without forecast top-up is \alert{22\%}; allowing 1.5 mVND of top-up raises it to 25\%.
+        \end{column}
+    \end{columns}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Goal seeking: the per-tier $\psi$ panel}
+    \textbf{Step 2, inspect each tier.} One row per tier shows the planned change against last month, $\psi_s$ (default $\psi^{*}$), a status light and the \textbf{price} of protecting the tier more.
+
+    \vspace{0.2cm}
+    \small
+    \begin{tabular}{@{}lp{0.38\textwidth}p{0.38\textwidth}@{}}
+        \toprule
+        \textbf{Light} & \textbf{Meaning} & \textbf{Worked example at $\psi = 0.8$} \\
+        \midrule
+        \textcolor{green!50!black}{$\bullet$} Green & Band not binding: protection is free & T1: can be set to 1.0 at no cost, because T1 gains traffic \\
+        \textcolor{orange}{$\bullet$} Amber & Band binding: protection costs watch time & T2: about 0.28\% of watch time per $+0.05$ of $\psi_{T2}$ \\
+        \textcolor{red}{$\bullet$} Red & Bounds overlap or plan infeasible & $\psi > 0.944$ \\
+        \bottomrule
+    \end{tabular}
+
+    \vspace{0.3cm}
+    \textbf{Step 3 (optional).} The decision maker adjusts one tier's slider; price and light update immediately. Without a business reason, every $\psi_s$ stays at $\psi^{*}$.
+
+    \vspace{0.2cm}
+    \begin{alertblock}{Why a panel}
+        Decision makers reason in ``how much watch time may we lose'' and ``what does protecting this tier cost'', not in an abstract $\psi$.
+    \end{alertblock}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Run life cycle and approval rules}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \centering
+            \begin{tikzpicture}[
+                st/.style={draw=BKTemplate, rounded corners, fill=BKTemplate!8, font=\scriptsize\bfseries, minimum width=1.9cm, minimum height=0.6cm},
+                ar/.style={-{Stealth}, thick, BKTemplate},
+                lb/.style={font=\tiny, midway}]
+                \node[st] (d) at (0,0) {DRAFT};
+                \node[st] (s) at (0,-1.3) {SUBMITTED};
+                \node[st] (a) at (-1.4,-2.6) {APPROVED};
+                \node[st] (r) at (1.4,-2.6) {REJECTED};
+                \node[st] (p) at (-1.4,-3.9) {PAID};
+                \draw[ar] (d) -- node[lb, right] {Analyst (creator)} (s);
+                \draw[ar] (s) -- node[lb, left] {Approver} (a);
+                \draw[ar] (s) -- node[lb, right] {Approver} (r);
+                \draw[ar] (a) -- node[lb, right] {Finance} (p);
+            \end{tikzpicture}
+        \end{column}
+        \begin{column}{0.5\textwidth}
+            \small
+            Approval requires:
+            \begin{itemize}
+                \item the approver is not the creator (database check);
+                \item the result is feasible;
+                \item the snapshot passed the quality gate;
+                \item no other run of the month is approved (partial unique index).
+            \end{itemize}
+            Violations return HTTP 403 or 409. Every transition is appended to \texttt{decision\_log}; approval writes the settlement ledger in the same request.
+        \end{column}
+    \end{columns}
+    \vspace{0.2cm}
+    \scriptsize Exposure plans follow the same states without PAID.
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Reproducibility: total to the VND and exact rerun}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Total paid equals the budget, to the VND}
+                \small
+                The LP works with real numbers, but creators are paid in whole VND. Amounts are rounded with the \textbf{largest remainder} method: all are rounded down, and the remaining VND go to the largest fractional parts. DSS and B2 therefore sum exactly to $\mathrm{round}(B_t)$.
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Rerun of any month}
+                \small
+                A run is solved again from its snapshot and policy version and compared creator by creator with the stored result. A rerun of the May DSS run reproduces \alert{2,530 creators with a difference of 0 VND}.
+            \end{block}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.3cm}
+    \small
+    \textbf{Payment closes the loop.} Finance pays the approved run; payslips (gross, top-up, adjustment, 10\% income tax withheld on net amounts of at least 2,000,000 VND) are written into the Finance source, and the next ETL batch loads them as the pay history behind next month's floors.
+\end{frame}
