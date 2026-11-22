@@ -12,9 +12,9 @@
         \midrule
         January & 555.3 & 443.9 & 1,245.2 & 10.2\% & 2,081 \\
         February & 727.8 & 582.0 & 1,615.2 & 8.6\% & 2,181 \\
-        March & 668.1 & 534.3 & 1,461.5 & 10.0\% & 2,290 \\
-        April & 677.7 & 541.9 & 1,551.3 & 11.9\% & 2,410 \\
-        May & 727.7 & 581.9 & 1,591.9 & 10.0\% & 2,530 \\
+        March & 671.1 & 536.7 & 1,461.5 & 9.4\% & 2,290 \\
+        April & 675.1 & 539.8 & 1,551.3 & 12.3\% & 2,410 \\
+        May & 725.3 & 580.0 & 1,591.9 & 10.3\% & 2,530 \\
         \bottomrule
     \end{tabular}
 
@@ -79,34 +79,6 @@
             \end{itemize}
         \end{column}
     \end{columns}
-\end{frame}
-
-%---------------------------------------------------------
-\begin{frame}{The Plan LP in a surge month, and the open month}
-    \begin{columns}[T]
-        \begin{column}{0.5\textwidth}
-            \begin{block}{February plan: infeasible by design}
-                \small
-                The capacity forecast is $T = 1{,}621.0$ M impressions, about 30\% above January (1,245.1 M). Priced at January's pay per impression, even the cheapest feasible plan exceeds the budget unless $\psi$ is set well below the default. The DSS reports the reason instead of an opaque solver status; February runs on organic traffic.
-            \end{block}
-        \end{column}
-        \begin{column}{0.46\textwidth}
-            \begin{block}{June 2026 baseline (open month)}
-                \small
-                \begin{tabular}{@{}lr@{}}
-                    Capacity $T$ & 1,664.3 M \\
-                    NEW share last month & 10.3\% \\
-                    NEW creators $N_{\mathrm{NEW}}$ & 341 \\
-                    $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T$ & 10.2\% \\
-                    $s_{\mathrm{new}}^{\max}$ at $\psi = 0.8$ & 31.4\% \\
-                \end{tabular}
-            \end{block}
-        \end{column}
-    \end{columns}
-
-    \vspace{0.3cm}
-    \small
-    \textbf{Interpretation.} The Plan LP prices traffic at last month's rates, whereas the Pay LP lowers the rates after a surge. A surge month therefore needs a lower $\psi$ by policy or a budget constraint that anticipates the rate cut. The reproduction test (May rerun: 2,530 creators, 0 VND difference) confirms that every result is traceable.
 \end{frame}
 
 %---------------------------------------------------------

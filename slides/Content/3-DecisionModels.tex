@@ -1,37 +1,6 @@
 \section{Proposed Solution: Decision Models}
 
 %---------------------------------------------------------
-\begin{frame}{From goals to two linear programs}
-    \begin{columns}[T]
-        \begin{column}{0.5\textwidth}
-            \begin{block}{Why linear programming}
-                \begin{itemize}
-                    \item Every goal is linear in the decisions (rates, top-ups, impressions), so it becomes a constraint or the objective.
-                    \item An LP is solved to optimality in milliseconds (HiGHS), which makes what-if analysis and goal seeking interactive.
-                    \item Every payout remains explainable as views $\times$ rate plus named components.
-                \end{itemize}
-            \end{block}
-        \end{column}
-        \begin{column}{0.46\textwidth}
-            \begin{block}{Why two separate models}
-                \begin{itemize}
-                    \item Plan runs \textbf{before} the month on forecasts; Pay runs \textbf{after} it on audited views.
-                    \item They are linked only through $p_s$ (forecast pay per impression) and the floors of protected Tier 1 creators.
-                \end{itemize}
-            \end{block}
-        \end{column}
-    \end{columns}
-
-    \vspace{0.05cm}
-    \begin{alertblock}{Distributable budget of month $t$}
-        \[
-            B_t = (1-\rho)\,\mathit{Fund}_t + R_{t-1}, \qquad R_{t-1} = \rho\,\mathit{Fund}_{t-1}, \qquad \rho = 4\%
-        \]
-        The reserve of last month is released into this month's budget, so the reserve only delays spending by one month. Late fraud is recovered only through the audit adjustment $a_i$ of each creator.
-    \end{alertblock}
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{Pay LP: a two-stage linear program (after the month)}
     \begin{columns}[T]
         \begin{column}{0.55\textwidth}
@@ -73,28 +42,6 @@
             $\mathit{pay}_i = \sum_c r_c v_{ic}/1000 + u_i + a_i$
         \end{column}
     \end{columns}
-\end{frame}
-
-%---------------------------------------------------------
-\begin{frame}{Pay LP: design choices and the two baselines}
-    \begin{itemize}
-        \item \textbf{Floor on a three-month mean.} A floor on last month's pay alone would carry the peak of a surge month into the next month and require large top-ups; the mean of three months smooths the peak.
-        \item \textbf{No slack on the floor.} Because the floors are hard, the quality gate checks $\sum_i F_i \le B_t$ \alert{before} solving; otherwise the Analyst lowers the floor ratio or requests a larger fund.
-        \item \textbf{Stage 2.} Among the solutions with (almost) minimal top-up, the one that changes rates least is chosen, because creators perceive sudden rate changes as unfair.
-        \item \textbf{Without constraints}, a single RPM for all categories reproduces the pro-rata split by views used by YouTube Shorts\footcite{youtube26shorts}.
-    \end{itemize}
-
-    \vspace{0.2cm}
-    \small
-    \begin{tabular}{@{}llll@{}}
-        \toprule
-        \textbf{Scenario} & \textbf{Rule} & \textbf{Total} & \textbf{Represents} \\
-        \midrule
-        B1 keep rates & $r_c = q_c$, no top-up & floats & a manager who changes nothing \\
-        B2 same cut & $r_c = k\, q_c$, $k$ such that total $= B_t$ & exactly $B_t$ & a uniform cut \\
-        DSS & two-stage Pay LP & exactly $B_t$ & the recommendation \\
-        \bottomrule
-    \end{tabular}
 \end{frame}
 
 %---------------------------------------------------------
@@ -187,30 +134,6 @@
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Plan LP: parameters and design choices}
-    \small
-    \begin{tabular}{@{}p{0.27\textwidth}p{0.65\textwidth}@{}}
-        \toprule
-        \textbf{Kind} & \textbf{Parameters} \\
-        \midrule
-        Decision variables & $x_{\mathrm{NEW}}, x_{T1}, x_{T2}, x_{T3}$ \\
-        Policy (set by people) & $d_{\min}$, $\psi_s$, $\upsilon_s$, $\sigma_s$, floor ratio $0.9$, reserve $\rho$ \\
-        Input from Finance & $\mathit{Fund}_t$ \\
-        From the warehouse & $w_s$, $p_s$, $L_s$, $T$, $N_{\mathrm{NEW}}$, $B_t$; $F_i$ and merit for the forecast top-up \\
-        Derived and displayed & $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T$, $s_{\mathrm{new}}^{\max}$ \\
-        \bottomrule
-    \end{tabular}
-
-    \vspace{0.25cm}
-    \begin{itemize}
-        \item \textbf{$d_{\min}$ instead of a share.} The decision maker thinks in impressions per new creator, the dose that overcomes the cold start; $d_{\min}$ is set from experience, not by a model, and $N_{\mathrm{NEW}}$ is queried from the warehouse at month start.
-        \item \textbf{Per-tier bands $\psi_s, \upsilon_s$.} Each tier can receive its own protection.
-        \item \textbf{Share floor $\sigma_s$.} A band relative to last month compounds ($0.8^6 \approx 26\%$ after six months at the lower band); a share of $T$ does not.
-        \item \textbf{Forecast top-up reported, not constrained.} The plan shows the top-up that its Tier 1 traffic implies; the Approver judges it. Charging it to C4 was tested and set aside (Evaluation).
-    \end{itemize}
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{Plan LP: worked example (raising the NEW share)}
     \small
     Segments: A (Tier 1, protected, 6.0 M impressions, floor 27.0 mVND), B (Tier 2, 3.0 M), C (NEW, 1.0 M). $T = 10$ M, $B = 45$ mVND, $\psi = 0.8$, $\upsilon = 1.2$; $w$ = 6 / 5 / 3 s and $p$ = 5 / 4 / 3 VND per impression for T1 / T2 / NEW.
@@ -230,41 +153,7 @@
     \end{tabular}
 
     \vspace{0.3cm}
-    Maximizing watch time favours Tier 1, which converts impressions into the most watch time; the LP therefore takes traffic from Tier 2 first, down to its band. At 25\% the forecast top-up of 1.5 mVND is included in the budget constraint (total 44.1 $\le$ 45).
-\end{frame}
-
-%---------------------------------------------------------
-\begin{frame}{The cost of fairness}
-    \begin{columns}[T]
-        \begin{column}{0.52\textwidth}
-            \begin{tikzpicture}
-                \begin{axis}[
-                    width=\linewidth, height=5.2cm,
-                    xlabel={Minimum NEW share $s_{\mathrm{new}}$ (\%)},
-                    ylabel={Watch time (M s)},
-                    xmin=8, xmax=31, ymin=48.5, ymax=55,
-                    xtick={10,15,20,25,28},
-                    grid=major, grid style={gray!20},
-                    tick label style={font=\scriptsize}, label style={font=\scriptsize},
-                ]
-                    \addplot[thick, color=BKTemplate, mark=*] coordinates {(10,54.0) (15,53.1) (20,51.6) (25,50.1) (28,49.2)};
-                    \addplot[only marks, mark=*, color=red] coordinates {(25,50.1) (28,49.2)};
-                    \draw[dashed, red] (axis cs:28,48.5) -- (axis cs:28,55);
-                    \node[font=\scriptsize, red, anchor=west] at (axis cs:28.2,54.3) {limit};
-                \end{axis}
-            \end{tikzpicture}
-
-            \scriptsize Worked example, $\psi = 0.8$. Red: a forecast top-up is needed.
-        \end{column}
-        \begin{column}{0.45\textwidth}
-            \textbf{Cost of fairness}: watch time lost compared with the plan without the fairness constraint.
-            \begin{itemize}
-                \item \textbf{Opportunity has a measurable cost}: 10\% to 25\% NEW share reduces watch time from 54.0 to 50.1 M s ($-7.2\%$).
-                \item \textbf{Stability is cheap here}: at 15\%, raising $\psi$ from 0.8 to 0.9 halves Tier 2's loss ($-20\%$ to $-10\%$) for 0.56\% of watch time.
-                \item \textbf{The two conflict}: $s_{\mathrm{new}}^{\max}$ is 28\% at $\psi = 0.8$ and 19\% at $\psi = 0.9$.
-            \end{itemize}
-        \end{column}
-    \end{columns}
+    Maximizing watch time favours Tier 1, which converts impressions into the most watch time; the LP therefore takes traffic from Tier 2 first, down to its band. At 25\% the plan reports a forecast top-up of 1.5 mVND for A; the top-up is decided by the Pay LP after the month.
 \end{frame}
 
 %---------------------------------------------------------

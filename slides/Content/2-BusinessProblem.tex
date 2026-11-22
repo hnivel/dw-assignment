@@ -1,28 +1,6 @@
 \section{Business Problem Definition}
 
 %---------------------------------------------------------
-\begin{frame}{Organizational context and decision makers}
-    The creator monetization team of the platform distributes a monthly creator pool. Finance decides the size of the pool ($\mathit{Fund}_t$) from revenue and costs; the DSS receives it as an input and does not model that step.
-
-    \vspace{0.2cm}
-    \small
-    \begin{tabular}{@{}p{0.17\textwidth}p{0.36\textwidth}p{0.39\textwidth}@{}}
-        \toprule
-        \textbf{Role} & \textbf{Responsibility} & \textbf{Decision level} \\
-        \midrule
-        \textbf{Analyst} (Lan) & Sets policy parameters, runs Plan and Pay, compares scenarios with baselines, prepares the data of the month & Prepares the recommendation \\
-        \textbf{Approver} (Minh) & Explains individual payouts, approves one plan and one payout run per month & Takes the decision; never approves own work \\
-        \textbf{Finance} (Hoa) & Supplies the fund, pays creators from the approved file & Executes the decision \\
-        \bottomrule
-    \end{tabular}
-
-    \vspace{0.3cm}
-    \begin{alertblock}{Type of decision}
-        The decision is \textbf{tactical} (middle managers split a monthly fund), \textbf{recurring} (every month) and \textbf{semi-structured}: an optimization model solves the structured part, while people set the budget and the policy and judge the result.
-    \end{alertblock}
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{Two linked monthly decisions}
     \begin{columns}[T]
         \begin{column}{0.48\textwidth}

@@ -32,49 +32,6 @@
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Policies and versions}
-    All parameters of both models live in one \textbf{policy}, identified by \texttt{POL-yyyymm} and a version number. A version is never changed: every edit inserts a new version.
-
-    \vspace{0.2cm}
-    \scriptsize
-    \begin{columns}[T]
-        \begin{column}{0.48\textwidth}
-            \begin{tabular}{@{}lll@{}}
-                \toprule
-                \textbf{Parameter} & \textbf{Default} & \textbf{Model} \\
-                \midrule
-                Fund $\mathit{Fund}_t$ & 5 bn VND & Pay, Plan \\
-                Reserve $\rho$ & 4\% & Pay, Plan \\
-                Floor ratio & 0.9 of 3-month mean & Pay, Plan \\
-                Min.\ videos $n_{\min}$ & 8 & Pay \\
-                EDU priority $\mu$ & 1.2 & Pay \\
-                Min.\ rate $r_{\min}$ & 5,000 VND & Pay \\
-                Max.\ bonus $\beta_{\max}$ & 20\% & Pay \\
-                Stage 2 tolerance $\varepsilon$ & 1\% & Pay \\
-                \bottomrule
-            \end{tabular}
-        \end{column}
-        \begin{column}{0.48\textwidth}
-            \begin{tabular}{@{}lll@{}}
-                \toprule
-                \textbf{Parameter} & \textbf{Default} & \textbf{Model} \\
-                \midrule
-                Lower band $\psi_s$ & 0.8 per tier & Plan \\
-                Upper band $\upsilon_s$ & 1.2 per tier & Plan \\
-                Share floor $\sigma_s$ & 0 (inactive) & Plan \\
-                NEW dose $d_{\min}$ & set by decision maker & Plan \\
-                Loss limit $x\%$ & panel input & Plan \\
-                \bottomrule
-            \end{tabular}
-        \end{column}
-    \end{columns}
-
-    \vspace{0.3cm}
-    \small
-    Every run and every plan stores the \texttt{(policy\_id, version)} it used (foreign key), so any result can be traced to the exact parameters behind it. The $\psi$ panel also stores $x\%$, the chosen $\psi_s$, $W_{\mathrm{ref}}$, the time and the user.
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{What-if and sensitivity analysis}
     \begin{columns}[T]
         \begin{column}{0.52\textwidth}
@@ -83,13 +40,13 @@
                     width=\linewidth, height=5.2cm,
                     xlabel={Distributable budget $B$ (mVND)},
                     ylabel={Optimal watch time (M s)},
-                    xmin=42, xmax=48, ymin=50, ymax=55.5,
+                    xmin=41, xmax=48, ymin=48.5, ymax=55.5,
                     grid=major, grid style={gray!20},
                     tick label style={font=\scriptsize}, label style={font=\scriptsize},
                 ]
-                    \addplot[thick, color=BKTemplate, mark=*] coordinates {(43.2,51.0) (44.4,53.4) (45.6,54.6) (48,54.6)};
-                    \draw[dashed, red] (axis cs:43.2,50) -- (axis cs:43.2,55.5);
-                    \node[font=\scriptsize, red, rotate=90] at (axis cs:42.6,52.7) {infeasible};
+                    \addplot[thick, color=BKTemplate, mark=*] coordinates {(42.0,49.2) (43.2,51.6) (43.8,52.5) (44.4,53.4) (45.6,54.6) (48,54.6)};
+                    \draw[dashed, red] (axis cs:42.0,48.5) -- (axis cs:42.0,55.5);
+                    \node[font=\scriptsize, red, rotate=90] at (axis cs:41.5,52.0) {infeasible};
                     \addplot[only marks, mark=square*, color=red] coordinates {(45,54.0)};
                     \node[font=\scriptsize, anchor=north west] at (axis cs:45,54.0) {current};
                 \end{axis}
@@ -102,7 +59,7 @@
             \textbf{Fund $\to$ watch time.} The slope is the \textbf{shadow price} of the budget constraint\footcite{chiefari26replenishable}: here 1 M s of watch time per additional mVND up to 45.6, then flat at 54.6, because the band of Tier 2 binds and more money buys nothing.
 
             \vspace{0.2cm}
-            \textbf{What-if sweep.} The Plan page solves the LP for $s_{\mathrm{new}}$ from 0\% to 50\% in steps of 2\%, at the policy's $\psi$ and at $\psi = 0.8$ and $0.9$. Each LP takes about a millisecond.
+            \textbf{What-if sweep.} The Plan page solves the LP for $s_{\mathrm{new}}$ from 0\% to 50\% in steps of 2\%, at the policy's bands, and for a common $\psi$ from 0 to 1. Each LP takes about a millisecond.
         \end{column}
     \end{columns}
 
@@ -211,24 +168,3 @@
     \scriptsize Exposure plans follow the same states without PAID.
 \end{frame}
 
-%---------------------------------------------------------
-\begin{frame}{Reproducibility: total to the VND and exact rerun}
-    \begin{columns}[T]
-        \begin{column}{0.48\textwidth}
-            \begin{block}{Total paid equals the budget, to the VND}
-                \small
-                The LP works with real numbers, but creators are paid in whole VND. Amounts are rounded with the \textbf{largest remainder} method: all are rounded down, and the remaining VND go to the largest fractional parts. DSS and B2 therefore sum exactly to $\mathrm{round}(B_t)$.
-            \end{block}
-        \end{column}
-        \begin{column}{0.48\textwidth}
-            \begin{block}{Rerun of any month}
-                \small
-                A run is solved again from its snapshot and policy version and compared creator by creator with the stored result. A rerun of the May DSS run reproduces \alert{2,530 creators with a difference of 0 VND}.
-            \end{block}
-        \end{column}
-    \end{columns}
-
-    \vspace{0.3cm}
-    \small
-    \textbf{Payment closes the loop.} Finance pays the approved run; payslips (gross, top-up, adjustment, 10\% income tax withheld on net amounts of at least 2,000,000 VND) are written into the Finance source, and the next ETL batch loads them as the pay history behind next month's floors.
-\end{frame}
