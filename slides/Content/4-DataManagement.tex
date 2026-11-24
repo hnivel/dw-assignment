@@ -50,7 +50,7 @@
         stg & 15 views that standardize ids, time, units, codes; table \texttt{stg\_rejected} & Each cleaning rule exists in one place and stores no data & ETL \\
         core & Star schema: facts and SCD Type 2 dimensions & One meaning of view, creator, tier and segment & Snapshot queries, analysts \\
         mart & Monthly inputs frozen per snapshot at $\tau$; quality-gate results & Models run on a few thousand fixed rows; every run is reproducible & Pay LP, Plan LP, gate \\
-        dss & Results per run: rates, payouts, plans, KPIs, settlement ledger & Results are never overwritten; the ledger feeds the next snapshot & Application, next snapshot \\
+        results & Results per run: rates, payouts, plans, KPIs, settlement ledger & Results are never overwritten; the ledger feeds the next snapshot & Application, next snapshot \\
         \bottomrule
     \end{tabular}
 

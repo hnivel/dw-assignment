@@ -11,7 +11,7 @@ The design rests on seven ideas (slide 16):
 | # | Idea | Slides | One-sentence summary |
 | --- | --- | --- | --- |
 | 1 | Sources | 17 | Six databases, six teams, six different designs, read as of a cut-off time. |
-| 2 | Layers and cleaning | 18, 19 | raw → stg → core → mart → dss; bad rows are kept with a reason and retried. |
+| 2 | Layers and cleaning | 18, 19 | raw → stg → core → mart → results; bad rows are kept with a reason and retried. |
 | 3 | Star schema | 20, 21 | One central fact at creator × category × day with three dimensions. |
 | 4 | Creator history | 22 | Every tier change and every graduation from NEW kept with validity dates (SCD Type 2). |
 | 5 | As known at payout | 23 | Every audit revision kept with the time it was recorded, so any payout can be reproduced. |
@@ -65,7 +65,7 @@ A batch therefore is idempotent: running it again with the same `as_of` copies n
 | **stg** | 15 views `stg_<source>_<table>` that standardize identifiers, time, units, codes and text, and mark each row with a `reject_rule` (empty when the row can load); the table `stg_rejected` | Every cleaning rule exists in exactly one place. Rows that cannot be cleaned or matched are set aside with a reason instead of being dropped. |
 | **core** | The star schema: dimensions (`dim_creator`, `dim_video`, `dim_category`, `dim_date`, `dim_month`, `dim_creator_pii`), mappings and facts | Everyone uses the same meaning of view, qualified view, creator, tier, segment and category. |
 | **mart** | Monthly summaries frozen per snapshot: `mart_creator_category_month`, `mart_creator_month`, `mart_segment_month`, `mart_dq_result` | The models run in milliseconds on a few thousand rows instead of scanning events, and every run of a month uses exactly the same inputs. |
-| **dss** | Model results: rates, payouts, plans, KPIs and the settlement ledger | Results are stored with their run identifier; inputs are never overwritten. |
+| **results** | Model results (tables prefixed `dss_`): rates, payouts, plans, KPIs and the settlement ledger | Results are stored with their run identifier; inputs are never overwritten. |
 
 ### 3.2 Cleaning rules
 
@@ -108,7 +108,7 @@ Slide 19 follows one play of creator 123 on video V77. The ETL test `test_slide_
 | stg (reject) | Play `e-404` of the unknown video `v000000404` | Not loaded; recorded in `stg_rejected` with `NO_CREATOR` and retried by later batches. |
 | core | `fact_play_event` row with the `creator_key` of CR000123's Tier 2 version valid on 14 February; `fact_creator_category_daily` row for that key, `ENT`, 14 February, 1,200 views | The play fact points to the creator version valid on its day. The daily fact is built from S1's daily statistics of the video (1,200 views on 14 February), joined with the category of the video. |
 | mart | `mart_creator_category_month`: CR000123, ENT, February: views and qualified views of the month, net of fraud as known at the cut-off | All days added up and frozen at the cut-off. The models read only this layer. |
-| dss | `dss_run_category_rpm` and `dss_run_creator_category`: the ENT rate and the creator's merit | On the slide: 22,800 qualified views × 6,500 VND / 1,000 = 148,200 VND, stored with the run. |
+| results | `dss_run_category_rpm` and `dss_run_creator_category`: the ENT rate and the creator's merit | On the slide: 22,800 qualified views × 6,500 VND / 1,000 = 148,200 VND, stored with the run. |
 
 One difference from the slide is deliberate: the slide shows the play counted "+1 view" into the daily row. In the implementation, the daily facts are built from the complete daily rollups of S1 (`video_daily_stats`) and S2 (`impression_daily`), while the play and impression events are samples loaded into the event facts. Counting the daily views from a sample would understate them.
 
