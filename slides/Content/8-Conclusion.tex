@@ -1,35 +1,13 @@
 \section{Conclusion}
 
 %---------------------------------------------------------
-\begin{frame}{Limitations and future work}
-    \small
-    \begin{tabular}{@{}p{0.3\textwidth}p{0.62\textwidth}@{}}
-        \toprule
-        \textbf{Limitation} & \textbf{Consequence and direction} \\
-        \midrule
-        Proportional response & The Plan LP assumes that 10\% more traffic gives 10\% more views, while audiences saturate; a saturating watch-time curve (piecewise linear, still an LP) is future work. \\
-        Segment-level fairness & Quotas hold per segment; new fairness KPIs per creator are not yet defined. \\
-        Plan budget at last month's rates & The plan does not pay for the top-up it causes (April: 393 M VND financed by lower rates); charging it shifts traffic to NEW. Anticipating the rate cut in C4 is future work. \\
-        Hard floors & No floor slack and no top-up cap; infeasibility is prevented by the check $\sum_i F_i \le B_t$. \\
-        Single-period model & Plans swing to band edges month by month; a multi-period LP with cumulative shares would smooth them. \\
-        Targeting & Uplift modeling of top-ups and separate viewer segments for NEW creators are not implemented. \\
-        Scale & Measured only at 2,000 creators (ETL 3 to 4 s per batch, LP in milliseconds); a test at ten times the data remains. \\
-        \bottomrule
-    \end{tabular}
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{Conclusion}
     \begin{itemize}
-        \item The business problem is a recurring, semi-structured, tactical decision with three decision makers and six measurable goals.
-        \item The goals are expressed as two linear programs: the \textbf{Plan LP} allocates impressions under opportunity and stability constraints, and the two-stage \textbf{Pay LP} spends the budget exactly while keeping protected creators at their floor with minimal top-up.
-        \item The \textbf{data management} subsystem integrates six heterogeneous sources into a five-layer ClickHouse warehouse with a star schema, SCD Type 2 history, audits as known at $\tau$ and a quality gate.
-        \item The \textbf{model management} subsystem versions every policy, compares the DSS with two baselines, answers what-if and goal-seeking questions, and reproduces any run to the VND.
-        \item On the simulated history, the DSS is the only approach that spends 100\% of the budget with no protected creator below the floor in every month, including the Tet surge.
+        \item A recurring, semi-structured decision with three decision makers and measurable goals.
+        \item Two linear programs: the \textbf{Plan LP} allocates impressions under opportunity and stability; the two-stage \textbf{Pay LP} spends the budget exactly with minimal top-up.
+        \item \textbf{Data management}: six sources, a five-layer ClickHouse warehouse, star schema, SCD Type 2, audits as known at $\tau$, quality gate.
+        \item \textbf{Model management}: versioned policies, two baselines, what-if, goal seeking, exact rerun.
+        \item On the simulated history, only the DSS spends 100\% of the budget with no protected creator below the floor, including Tet.
     \end{itemize}
 
-    \vspace{0.2cm}
-    \begin{alertblock}{Take-away}
-        A decision support system for this problem needs data, optimization, history and governance together; each of the three subsystems supplies one part of that requirement.
-    \end{alertblock}
 \end{frame}

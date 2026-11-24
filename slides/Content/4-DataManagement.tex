@@ -1,4 +1,4 @@
-\section{Proposed Solution: Architecture and Data Management}
+\section{Architecture and Data Management}
 
 %---------------------------------------------------------
 \begin{frame}{DSS architecture: from six sources to one decision}
@@ -6,7 +6,7 @@
     \includegraphics[width=0.8\textwidth]{Image/4-DataManagement/architecture.png}
 
     \raggedright\small
-    Three subsystems: \textbf{data management} (ClickHouse warehouse), \textbf{model management} (LPs, policies and runs in PostgreSQL) and the \textbf{user interface} for the three decision makers. The world simulator exists only for the demonstration.
+    Three subsystems: \textbf{data management} (ClickHouse warehouse), \textbf{model management} (LPs, policies and runs in PostgreSQL) and the \textbf{user interface} for the three decision makers.
 \end{frame}
 
 %---------------------------------------------------------
@@ -27,7 +27,7 @@
 
     \vspace{0.3cm}
     \small
-    The heterogeneity is deliberate, because it is what an integration layer must absorb in practice. The same creator appears as \texttt{123}, \texttt{cr\_000123} and \texttt{CR000123}; the same instant appears as \texttt{1771039200000} (UTC epoch ms) and \texttt{2026-02-14 10:20:00} (Vietnam time without zone).
+    The same creator appears as \texttt{123}, \texttt{cr\_000123} and \texttt{CR000123}; the same instant as UTC epoch ms and as Vietnam time without zone.
 \end{frame}
 
 %---------------------------------------------------------
@@ -36,7 +36,7 @@
     \includegraphics[height=0.68\textheight]{Image/4-DataManagement/etl-flow.png}
 
     \small
-    Dimensions are loaded before facts, so the creator version a fact needs exists when the fact arrives. Freezing the month runs Q1 and Q2 (inputs as known at $\tau$) and Q9 (quality gate).
+    Dimensions load before facts. Freezing the month runs Q1, Q2 (inputs as known at $\tau$) and Q9 (quality gate).
 \end{frame}
 
 %---------------------------------------------------------
@@ -46,11 +46,11 @@
         \toprule
         \textbf{Layer} & \textbf{Content} & \textbf{Reason} & \textbf{Read by} \\
         \midrule
-        raw & 15 tables: untouched copies of the source rows with batch id & Any number traces back to its source row; cleaning can be replayed without reading the sources again & ETL \\
-        stg & 15 views that standardize ids, time, units, codes; table \texttt{stg\_rejected} & Each cleaning rule exists in one place and stores no data & ETL \\
-        core & Star schema: facts and SCD Type 2 dimensions & One meaning of view, creator, tier and segment & Snapshot queries, analysts \\
-        mart & Monthly inputs frozen per snapshot at $\tau$; quality-gate results & Models run on a few thousand fixed rows; every run is reproducible & Pay LP, Plan LP, gate \\
-        results & Results per run: rates, payouts, plans, KPIs, settlement ledger & Results are never overwritten; the ledger feeds the next snapshot & Application, next snapshot \\
+        raw & 15 tables: untouched source copies with batch id & Traceable; sources read once per batch & ETL \\
+        stg & 15 cleaning views; table \texttt{stg\_rejected} & One place per cleaning rule, no extra storage & ETL \\
+        core & Star schema with SCD Type 2 dimensions & One meaning of view, creator and tier & Snapshot queries \\
+        mart & Monthly inputs frozen at $\tau$; gate results & Small fixed inputs, reproducible runs & Pay LP, Plan LP, gate \\
+        results & Rates, payouts, plans, KPIs, settlement ledger & Never overwritten; ledger feeds the next snapshot & Application, next snapshot \\
         \bottomrule
     \end{tabular}
 
@@ -81,10 +81,10 @@
         \begin{column}{0.47\textwidth}
             \small
             \begin{block}{\texttt{stg\_rejected} and retry}
-                Rows that cannot load are kept with a rule (\texttt{NO\_CREATOR}, \texttt{BAD\_DATE}, \texttt{BAD\_CODE}, \texttt{BAD\_AMOUNT}), a reason and the raw row as JSON. Every later batch retries them; a resolved row gets a new version, never a deletion. Check per batch: raw $=$ core $+$ rejected.
+                Rows that cannot load are kept with a rule and a reason, and retried by every later batch. Check per batch: raw $=$ core $+$ rejected.
             \end{block}
             \begin{block}{A month rebuilt as one piece}
-                When Finance re-sends a month, the month is rebuilt in a temporary table and swapped in with \texttt{REPLACE PARTITION}, so readers never see half old and half new data.
+                A month re-sent by Finance is rebuilt and swapped in with \texttt{REPLACE PARTITION}: never half old, half new.
             \end{block}
         \end{column}
     \end{columns}
@@ -120,34 +120,34 @@ GROUP BY tier
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Idea 4: creator history with SCD Type 2}
+\begin{frame}[t]{Idea 4: creator history with SCD Type 2}
     \small
-    The CRM overwrites the tier, but the DSS needs the tier \textbf{at month start} (protection) and \textbf{on each day} (reporting). \texttt{dim\_creator} therefore opens a new version with validity dates on every change, and a graduation version when a creator leaves NEW after 90 days.
+    The CRM overwrites the tier; the DSS needs it \textbf{at month start} (protection) and \textbf{on each day} (reporting). Every change opens a new version of \texttt{dim\_creator} with validity dates.
 
     \vspace{0.1cm}
     \centering
-    \includegraphics[width=0.78\textwidth]{Image/4-DataManagement/scd2-timeline.png}
+    \includegraphics[width=0.64\textwidth]{Image/4-DataManagement/scd2-timeline.png}
 
     \raggedright
     \begin{alertblock}{Consequence}
         \small
-        Facts are keyed with an \texttt{ASOF} join at load time. The February payout uses the version valid on 1 February (Tier 2), so \texttt{CR000123} is \textbf{not protected in February}, although the CRM already shows Gold.
+        February uses the version valid on 1 February (Tier 2): \texttt{CR000123} is \textbf{not protected}, although the CRM already shows Gold.
     \end{alertblock}
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Idea 5: pay only checked views, as known at $\tau$}
+\begin{frame}[t]{Idea 5: pay only checked views, as known at $\tau$}
     \centering
-    \includegraphics[width=0.66\textwidth]{Image/4-DataManagement/audit-timeline.png}
+    \includegraphics[width=0.56\textwidth]{Image/4-DataManagement/audit-timeline.png}
 
     \raggedright
     \small
-    Audits finish 1 to 13 days after the traffic day. Every revision is kept with \texttt{recorded\_at}; a day without an audit by $\tau$ is \textbf{held} and paid next month; a banned day is \textbf{blocked}. The settlement ledger records PAID, HELD, RELEASED and ADJUSTED days.
+    Audits arrive 1 to 13 days late; every revision is kept. A day not audited by $\tau$ is \textbf{held} and paid next month; a banned day is \textbf{blocked}.
 
     \vspace{0.1cm}
     \begin{block}{Audit adjustment, frozen in the snapshot}
         \small
-        $a_i = (2{,}000 \times (1 - 0.20) - 2{,}000)/1{,}000 \times 14{,}520 = -5{,}808$ VND; a later correction of the view count does not change it.
+        $a_i = (2{,}000 \times (1 - 0.20) - 2{,}000)/1{,}000 \times 14{,}520 = -5{,}808$ VND
     \end{block}
 \end{frame}
 
@@ -158,16 +158,16 @@ GROUP BY tier
         \toprule
         & \textbf{ClickHouse 24.8 (warehouse)} & \textbf{PostgreSQL 16 (application)} \\
         \midrule
-        Holds & raw, stg, dimensions, facts, marts, results, ledger, KPIs (43 tables, 18 views) & Users, snapshots, policies, runs, plans, decision log (6 tables) \\
-        Workload & Monthly scans over event-scale data; append-only loads & Few rows whose status changes; concurrent approvals \\
-        Features used & Columnar compression, monthly partitions, sort keys on creator and date, \texttt{REPLACE PARTITION}, \texttt{ASOF} joins & Transactions, row locks, foreign keys, check constraints, partial unique index \\
-        Trade-off & No in-place update: a changed row is inserted with a higher \texttt{\_version} and read with \texttt{FINAL} & Unsuited to scanning hundreds of millions of rows \\
+        Holds & All warehouse layers (43 tables, 18 views) & Policies, runs, plans, decision log (6 tables) \\
+        Workload & Large monthly scans, append-only loads & Few rows, changing status, concurrent approvals \\
+        Features used & Columnar storage, partitions, \texttt{ASOF} joins & Transactions, foreign keys, unique index \\
+        Trade-off & No in-place update & Slow on large scans \\
         \bottomrule
     \end{tabular}
 
     \vspace{0.3cm}
     \begin{alertblock}{Why the split}
-        The partial unique index guarantees \textbf{one approved payout run per month}, even when two people approve at the same instant; the warehouse cannot enforce this. The two stores share identifiers only.
+        Only PostgreSQL can guarantee \textbf{one approved payout run per month}, even under concurrent approvals.
     \end{alertblock}
 \end{frame}
 
@@ -202,5 +202,5 @@ GROUP BY tier
 
     \vspace{0.3cm}
     \small
-    Check 4 verifies that the month has a budget, a reserve between 0 and 10\% and a fund within 30\% of last month; in addition, a payout run is refused before solving when $\sum_i F_i > B_t$, because the floors have no slack. In the demonstration every month passes; about 2\% of qualified views are pending and 2.6\% are invalid.
+    A payout run is also refused before solving when $\sum_i F_i > B_t$. Every demonstration month passes the gate.
 \end{frame}

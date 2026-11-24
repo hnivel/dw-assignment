@@ -1,4 +1,4 @@
-\section{Proposed Solution: Model Management}
+\section{Model Management}
 
 %---------------------------------------------------------
 \begin{frame}{Model base, model directory and model execution}
@@ -19,13 +19,13 @@
         \begin{column}{0.48\textwidth}
             \begin{block}{Execution}
                 \small
-                DSS, B2 and B1 run on \textbf{one frozen snapshot} with one policy version, so the three runs are directly comparable.
+                DSS, B2 and B1 run on \textbf{one frozen snapshot}, so they are directly comparable.
             \end{block}
         \end{column}
         \begin{column}{0.48\textwidth}
             \begin{block}{Linking}
                 \small
-                The approved plan's traffic becomes the views that Pay settles after the month; the paid amounts return through Finance as next month's floors.
+                Plan traffic becomes the views Pay settles; paid amounts set next month's floors.
             \end{block}
         \end{column}
     \end{columns}
@@ -56,10 +56,10 @@
         \end{column}
         \begin{column}{0.45\textwidth}
             \small
-            \textbf{Fund $\to$ watch time.} The slope is the \textbf{shadow price} of the budget constraint\footcite{chiefari26replenishable}: here 1 M s of watch time per additional mVND up to 45.6, then flat at 54.6, because the band of Tier 2 binds and more money buys nothing.
+            \textbf{Fund $\to$ watch time.} The slope is the \textbf{shadow price} of the budget\footcite{chiefari26replenishable}; above 45.6 mVND the Tier 2 band binds and more money buys nothing.
 
             \vspace{0.2cm}
-            \textbf{What-if sweep.} The Plan page solves the LP for $s_{\mathrm{new}}$ from 0\% to 50\% in steps of 2\%, at the policy's bands, and for a common $\psi$ from 0 to 1. Each LP takes about a millisecond.
+            \textbf{What-if sweep.} The Plan page solves the LP over $s_{\mathrm{new}}$ (0\% to 50\%) and over a common $\psi$ (0 to 1); each LP takes about a millisecond.
         \end{column}
     \end{columns}
 
@@ -68,7 +68,7 @@
 %---------------------------------------------------------
 \begin{frame}{Goal seeking: from a target outcome back to a policy}
     \small
-    \textbf{Step 1, one number.} The decision maker states the largest acceptable watch-time loss $x\%$ against $W_{\mathrm{ref}}$, the plan without lower bands. The DSS finds the largest common $\psi^{*}$ with $1 - W(\psi^{*})/W_{\mathrm{ref}} \le x\%$ by \textbf{bisection}, which is valid because $W$ never increases when $\psi$ increases.
+    \textbf{Step 1, one number.} The decision maker states the acceptable watch-time loss $x\%$. The DSS finds the largest common $\psi^{*}$ with $1 - W(\psi^{*})/W_{\mathrm{ref}} \le x\%$ by \textbf{bisection} ($W_{\mathrm{ref}}$: plan without lower bands).
 
     \vspace{0.2cm}
     \begin{columns}[T]
@@ -109,27 +109,22 @@
 
 %---------------------------------------------------------
 \begin{frame}{Goal seeking: the per-tier $\psi$ panel}
-    \textbf{Step 2, inspect each tier.} One row per tier shows the planned change against last month, $\psi_s$ (default $\psi^{*}$), a status light and the \textbf{price} of protecting the tier more.
+    \textbf{Step 2, inspect each tier:} planned change, $\psi_s$ (default $\psi^{*}$), status and \textbf{price} of more protection.
 
     \vspace{0.2cm}
     \small
     \begin{tabular}{@{}lp{0.38\textwidth}p{0.38\textwidth}@{}}
         \toprule
-        \textbf{Light} & \textbf{Meaning} & \textbf{Worked example at $\psi = 0.8$} \\
+        \textbf{State} & \textbf{Meaning} & \textbf{Worked example at $\psi = 0.8$} \\
         \midrule
-        \textcolor{green!50!black}{$\bullet$} Green & Band not binding: protection is free & T1: can be set to 1.0 at no cost, because T1 gains traffic \\
-        \textcolor{orange}{$\bullet$} Amber & Band binding: protection costs watch time & T2: about 0.28\% of watch time per $+0.05$ of $\psi_{T2}$ \\
-        \textcolor{red}{$\bullet$} Red & Bounds overlap or plan infeasible & $\psi > 0.944$ \\
+        \textcolor{green!50!black}{Free} & Floor not binding: protection costs nothing & T1: can be set to 1.0 at no cost, because T1 gains traffic \\
+        \textcolor{orange}{Binding} & Floor binding: protection costs watch time & T2: about 0.28\% of watch time per $+0.05$ of $\psi_{T2}$ \\
+        \textcolor{red}{Not feasible} & Floor above the upper band, or no plan & $\psi > 0.944$ \\
         \bottomrule
     \end{tabular}
 
     \vspace{0.3cm}
-    \textbf{Step 3 (optional).} The decision maker adjusts one tier's slider; price and light update immediately. Without a business reason, every $\psi_s$ stays at $\psi^{*}$.
-
-    \vspace{0.2cm}
-    \begin{alertblock}{Why a panel}
-        Decision makers reason in ``how much watch time may we lose'' and ``what does protecting this tier cost'', not in an abstract $\psi$.
-    \end{alertblock}
+    \textbf{Step 3 (optional).} Edit one tier's floor; state and price update immediately. \textbf{Copy floors to the policy} and save a new version.
 \end{frame}
 
 %---------------------------------------------------------
@@ -161,7 +156,7 @@
                 \item the snapshot passed the quality gate;
                 \item no other run of the month is approved (partial unique index).
             \end{itemize}
-            Violations return HTTP 403 or 409. Every transition is appended to \texttt{decision\_log}; approval writes the settlement ledger in the same request.
+            Every transition is recorded in \texttt{decision\_log}.
         \end{column}
     \end{columns}
     \vspace{0.2cm}
