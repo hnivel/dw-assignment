@@ -34,17 +34,17 @@
 %---------------------------------------------------------
 \begin{frame}[t]{Open gaps found in the replayed history}
     \small
-    \begin{tabular}{@{}p{0.25\textwidth}p{0.4\textwidth}p{0.28\textwidth}@{}}
+    \begin{tabular}{@{}p{0.27\textwidth}p{0.38\textwidth}p{0.28\textwidth}@{}}
         \toprule
-        \textbf{Gap} & \textbf{Evidence} & \textbf{Direction} \\
+        \textbf{Problem} & \textbf{Where we saw it} & \textbf{Possible fix} \\
         \midrule
-        The plan does not pay for the top-up it causes & April: the plan cuts Tier 1 by 14\%; forecast top-up 222 M VND, actual \alert{393 M}, financed by lowering every rate & Anticipate the rate cut in the budget constraint C4 \\
+        The traffic plan ignores the extra pay it causes for protected creators & April: the plan reduced Tier 1 traffic by 14\%; the extra pay was expected at 222 M VND but reached \alert{393 M}, taken from every creator's rate & Let the plan expect lower rates when traffic grows \\
         \addlinespace
-        Views saturate, the plan assumes proportional views & April: NEW receives 39\% more traffic, actual pay \alert{18\%} below forecast; Tier 3 (+20\%) \alert{12\%} below & Fit a piecewise-linear watch-time curve on past months \\
+        More traffic does not bring proportionally more views & April: new creators received 39\% more traffic, but their pay came out \alert{18\%} below the forecast & Learn from past months how views respond to traffic \\
         \addlinespace
-        Floors after a surge month & The three-month mean keeps the Tet pay in the floors: top-up 141 M VND in February, 91 M in March & Cap the top-up; exclude seasonal months from the mean \\
+        One very good month keeps minimum pay high for three months & After Tet, the extra pay was 141 M VND in February and 91 M in March & Limit the extra pay, or leave holiday months out of the average \\
         \addlinespace
-        Plan in a surge month & February: capacity 30\% above January; no feasible plan at the default $\psi$, so February runs on organic traffic & Lower $\psi$ by policy, or plan several months jointly \\
+        No traffic plan exists in a holiday month & February: traffic was 30\% above January, so no plan met all the limits; February ran without a plan & Plan several months together \\
         \bottomrule
     \end{tabular}
 \end{frame}
@@ -57,9 +57,9 @@
         \textbf{Program} & \textbf{Mechanism} & \textbf{Relation to this DSS} \\
         \midrule
         YouTube Shorts\footcite{youtube26shorts} & Monthly creator pool divided by share of engaged views; creator keeps 45\% & Pro-rata merit; no floor, no rate stability \\
-        TikTok Creator Fund (2020 to 2023) & Fixed fund; division not published & Same fixed-fund setting as the Pay LP \\
-        TikTok Creator Rewards (2024)\footcite{tiktok24rewards} & Pay per 1,000 qualified views ($>5$ s), rate varies & Qualified views and engagement bonus \\
-        Spotify, Deezer & Pro-rata streamshare; artist-centric weighting & Weighting of consumption by quality \\
+        TikTok Creator Fund (2020 to 2023) & Fixed fund; how it is divided is not published & Same fixed-fund setting as the Pay LP \\
+        TikTok Creator Rewards (2024)\footcite{tiktok24rewards} & Rewards original videos over one minute by originality, play duration, search value and engagement & Comparable to the engagement bonus \\
+        Spotify, Deezer & Pool divided by share of streams; Deezer weights engaged streams more & Pro-rata merit; comparable to the engagement bonus \\
         \bottomrule
     \end{tabular}
 
@@ -73,11 +73,9 @@
         \textbf{Work} & \textbf{Use in this project} \\
         \midrule
         Fairness of exposure in rankings\newline\scriptsize\citeauthor{singh18fairness} (2018) & Fairness as linear constraints on exposure; the Plan LP applies it per segment. \\
-        Attention as investment\newline\scriptsize\citeauthor{hu26attention} (2026) & Early exposure for new creators; motivates the dose $d_{\min}$. \\
+        Attention as investment\newline\scriptsize\citeauthor{hu26attention} (2026) & Extra traffic to small creators raises their productivity and growth; motivates the dose $d_{\min}$. \\
         Dynamic traffic allocation\newline\scriptsize\citeauthor{wang26dynamic} (2026) & Equal sharing is inefficient; motivates a multi-period plan. \\
-        Replenishable budgets\newline\scriptsize\citeauthor{chiefari26replenishable} (2026) & Reserve carried over; shadow price of the budget. \\
-        Generative optimization with global constraints\newline\scriptsize\citeauthor{chen26generative} (2026) & Global budget constraints via Lagrange multipliers. \\
-        Uplift modeling with cost\newline\scriptsize\citeauthor{zhao19uplift} (2019) & Future work: targeted top-ups. \\
+        Replenishable budgets\newline\scriptsize\citeauthor{chiefari26replenishable} (2026) & Budgets that can be replenished; idea for the reserve carried over. \\
         \bottomrule
     \end{tabular}
 \end{frame}

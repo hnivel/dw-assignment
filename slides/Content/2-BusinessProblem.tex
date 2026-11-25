@@ -34,15 +34,16 @@
 
 %---------------------------------------------------------
 \begin{frame}{Expected goals}
-    The six goals of the decision makers are measurable, which allows each of them to become a constraint or an objective of a linear program.
+    Each goal of the decision makers is measurable, which allows it to become a constraint or an objective of a linear program.
 
-    \vspace{0.2cm}
+    \vspace{0.3cm}
+    \centering
     \small
-    \begin{tabular}{@{}lp{0.38\textwidth}p{0.42\textwidth}@{}}
+    \begin{tabular}{@{}lp{0.3\textwidth}p{0.52\textwidth}@{}}
         \toprule
         \textbf{Model} & \textbf{Goal} & \textbf{Target and formulation} \\
         \midrule
-        Pay & Spend the budget & 99.5\% to 100\% of $B_t$; constraint $\sum_i \mathit{pay}_i = B_t$ \\
+        Pay & Spend the budget & Exactly 100\% of $B_t$; constraint $\sum_i \mathit{pay}_i = B_t$ \\
         Pay & Keep the promise to top creators & 0 protected creators below the floor; constraint $\mathit{pay}_i \ge F_i$ \\
         Pay & Pay for views, not cash patches & Most pay earned on views; objective $\min \sum_i u_i$ \\
         Pay & Explain every payout & Pay = views $\times$ rate + bonus + top-up + adjustment \\

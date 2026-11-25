@@ -15,7 +15,6 @@ type Outcome = {
 }
 
 const SWEEP_SHARES = Array.from({ length: 26 }, (_, i) => i / 50)
-const PSI_GRID = Array.from({ length: 21 }, (_, i) => i / 20)
 const BUDGET_FACTORS = Array.from({ length: 9 }, (_, i) => 0.8 + i * 0.05)
 
 type CommonPsi = { psi: number; psi_max: number; watch_loss: number }
@@ -108,7 +107,6 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
   const [commonPsi, setCommonPsi] = useState<CommonPsi | null>()
   const [tierPsi, setTierPsi] = useState<Record<string, number>>({})
   const [psiStatus, setPsiStatus] = useState<PsiStatus>()
-  const [psiCurve, setPsiCurve] = useState<Outcome[]>([])
   const [budgetCurve, setBudgetCurve] = useState<Row[]>([])
   const [topupTarget, setTopupTarget] = useState<number>(50)
   const [watchLoss, setWatchLoss] = useState<number | null>(5)
@@ -136,8 +134,6 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
       .then((rows) => {
         setBaseline(rows.sort(bySegment)); setBaselineError(undefined)
         const derivedShare = Number(rows[0]?.s_new)
-        api.post<Outcome[]>('/api/exposure/sweep', { ...key, s_new_values: [derivedShare], psi_values: PSI_GRID })
-          .then(setPsiCurve).catch(() => setPsiCurve([]))
         api.post<Row[]>('/api/exposure/budget-sweep', { ...key, s_new: derivedShare, factors: BUDGET_FACTORS })
           .then(setBudgetCurve).catch(() => setBudgetCurve([]))
       })
@@ -172,11 +168,6 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
     .map((o) => [o.s_new, millionHours(o.watch_time)]))
   const policyCurve = curve(null)
   const chartData = SWEEP_SHARES.map((s) => ({ share: s * 100, policy: policyCurve.get(s) ?? null }))
-  const unprotectedWatch = psiCurve.find((o) => o.psi === 0 && o.feasible)?.watch_time
-  const psiChart = PSI_GRID.map((psi) => {
-    const o = psiCurve.find((r) => r.psi === psi && r.feasible)
-    return { psi: psi * 100, watch: o && unprotectedWatch ? (o.watch_time / unprotectedWatch) * 100 : null }
-  })
   const budgetChart = budgetCurve.filter((r) => r.feasible)
     .map((r) => ({ budget: Number(r.budget_vnd) / 1e9, watch: millionHours(Number(r.watch_time)) }))
   const currentBudget = budgetCurve.find((r) => Math.abs(Number(r.factor) - 1) < 1e-9)
@@ -313,56 +304,37 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
       </div>
 
       <Section title="Retention floors for established tiers" sub="Choose ψ by the watch time it costs">
-        <div className="grid-even" style={{ marginBottom: 0 }}>
-          <div>
-            <Space wrap>
-              <span>Accept a watch-time loss of up to</span>
-              <InputNumber style={{ width: 120 }} value={psiLoss} onChange={(v) => setPsiLoss(v ?? 0)} min={0} max={100} step={0.1} addonAfter="%" />
-              <Button onClick={findPsi} loading={seekPsi.busy} disabled={!planKey || !Number.isFinite(sNew)}>Find common ψ</Button>
-            </Space>
-            {commonPsi === null && <div className="answer">No plan is possible at the current new-creator share.</div>}
-            {commonPsi && <div className="answer">
-              <div>Common floor ψ* = {format(commonPsi.psi, 'share')}: every established tier keeps at least this share of last month's traffic.</div>
-              <div className="muted">Watch time −{(commonPsi.watch_loss * 100).toFixed(2)}% compared with no floors. Floors are feasible up to {format(commonPsi.psi_max, 'share')}.</div>
-            </div>}
-            <table className="band-table" style={{ marginTop: 16 }}>
-              <thead><tr><th>Tier</th><th>Keeps at least</th><th>Planned change</th><th>State</th><th>Cost of +5 points</th></tr></thead>
-              <tbody>
-                {TIERS.map((t) => {
-                  const tier = psiStatus?.tiers.find((r) => r.segment === t)
-                  const [tone, label] = tier ? STATE_LABEL[tier.state] : ['', '-']
-                  return (
-                    <tr key={t}>
-                      <td>{SEGMENTS[t]}</td>
-                      <td><InputNumber style={{ width: 110 }} value={tierPsi[t]} min={0} max={100} step={5} addonAfter="%"
-                        onChange={(v) => setTierPsi((current) => ({ ...current, [t]: v ?? 0 }))} /></td>
-                      <td>{tier?.change == null ? '-' : format(tier.change, 'change')}</td>
-                      <td>{tier ? <span className={`pill ${tone}`}>{label}</span> : '-'}</td>
-                      <td>{tier?.price == null ? '-' : `${(tier.price * 100).toFixed(2)}% of watch time`}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <p className="note">Free: the floor does not bind, so protection costs nothing. Binding: the floor holds the tier up and costs watch time. The cost column is the watch time lost if that tier's floor rises by 5 points.</p>
-            {isAnalyst && <Button onClick={copyToPolicy} disabled={!psiStatus?.feasible}>Copy floors to the policy</Button>}
-          </div>
-          <div>
-            <ResponsiveContainer width="100%" height={260}>
-              <LineChart data={psiChart} margin={{ top: 16, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid vertical={false} stroke="#F0EEE6" />
-                <XAxis dataKey="psi" type="number" domain={[0, 100]} unit="%" tickLine={false} tick={AXIS_TICK} axisLine={{ stroke: '#DEDCD1' }} />
-                <YAxis domain={['auto', 100]} unit="%" tickLine={false} axisLine={false} width={56} tick={AXIS_TICK}
-                  tickFormatter={(v: number) => v.toFixed(1)} />
-                <Tooltip formatter={(v: number) => [`${v.toFixed(2)}% of the plan without floors`, 'Watch time']} labelFormatter={(v) => `Every tier keeps at least ${v}%`} />
-                <ReferenceLine y={100 - psiLoss} stroke="#6B6A65" strokeDasharray="2 4" label={{ value: 'Loss limit', position: 'insideBottomLeft', fill: '#6B6A65', fontSize: 12 }} />
-                {commonPsi && <ReferenceLine x={commonPsi.psi * 100} stroke="#C96442" strokeDasharray="4 4" label={{ value: 'ψ*', position: 'insideTopRight', fill: '#C96442', fontSize: 12 }} />}
-                <Line dataKey="watch" stroke="#C96442" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
-              </LineChart>
-            </ResponsiveContainer>
-            <p className="note">Watch time as a share of the plan without floors, when every established tier keeps the same floor. The curve ends where floors become infeasible.</p>
-          </div>
-        </div>
+        <Space wrap>
+          <span>Accept a watch-time loss of up to</span>
+          <InputNumber style={{ width: 120 }} value={psiLoss} onChange={(v) => setPsiLoss(v ?? 0)} min={0} max={100} step={0.1} addonAfter="%" />
+          <Button onClick={findPsi} loading={seekPsi.busy} disabled={!planKey || !Number.isFinite(sNew)}>Find common ψ</Button>
+        </Space>
+        {commonPsi === null && <div className="answer">No plan is possible at the current new-creator share.</div>}
+        {commonPsi && <div className="answer">
+          <div>Common floor ψ* = {format(commonPsi.psi, 'share')}: every established tier keeps at least this share of last month's traffic.</div>
+          <div className="muted">Watch time −{(commonPsi.watch_loss * 100).toFixed(2)}% compared with no floors. Floors are feasible up to {format(commonPsi.psi_max, 'share')}.</div>
+        </div>}
+        <table className="band-table" style={{ marginTop: 16 }}>
+          <thead><tr><th>Tier</th><th>Keeps at least</th><th>Planned change</th><th>State</th><th>Cost of +5 points</th></tr></thead>
+          <tbody>
+            {TIERS.map((t) => {
+              const tier = psiStatus?.tiers.find((r) => r.segment === t)
+              const [tone, label] = tier ? STATE_LABEL[tier.state] : ['', '-']
+              return (
+                <tr key={t}>
+                  <td>{SEGMENTS[t]}</td>
+                  <td><InputNumber style={{ width: 110 }} value={tierPsi[t]} min={0} max={100} step={5} addonAfter="%"
+                    onChange={(v) => setTierPsi((current) => ({ ...current, [t]: v ?? 0 }))} /></td>
+                  <td>{tier?.change == null ? '-' : format(tier.change, 'change')}</td>
+                  <td>{tier ? <span className={`pill ${tone}`}>{label}</span> : '-'}</td>
+                  <td>{tier?.price == null ? '-' : `${(tier.price * 100).toFixed(2)}% of watch time`}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+        <p className="note">Free: the floor does not bind, so protection costs nothing. Binding: the floor holds the tier up and costs watch time. The cost column is the watch time lost if that tier's floor rises by 5 points.</p>
+        {isAnalyst && <Button onClick={copyToPolicy} disabled={!psiStatus?.feasible}>Copy floors to the policy</Button>}
       </Section>
 
       <Section title="Goal seeking" sub="Determine the policy setting required to meet a target outcome">

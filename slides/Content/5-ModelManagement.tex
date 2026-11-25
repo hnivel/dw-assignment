@@ -5,12 +5,12 @@
     \small
     \begin{tabular}{@{}p{0.15\textwidth}p{0.2\textwidth}p{0.3\textwidth}p{0.25\textwidth}@{}}
         \toprule
-        \textbf{Model} & \textbf{Decides} & \textbf{Inputs (queries)} & \textbf{Outputs} \\
+        \textbf{Model} & \textbf{Decides} & \textbf{Inputs} & \textbf{Outputs} \\
         \midrule
-        Pay LP & $r_c$, $u_i$ & $v_{ic}$, $a_i$, $F_i$, $P$, $q_c$ (Q3 on the marts) & \texttt{payout\_run}; rates, payouts, KPIs \\
+        Pay LP & $r_c$, $u_i$ & $v_{ic}$, $a_i$, $F_i$, $P$, $q_c$ from the marts & \texttt{payout\_run}; rates, payouts, KPIs \\
         B1 keep rates & nothing ($r_c = q_c$) & $v_{ic}$, $a_i$, $q_c$ & same tables, own scenario \\
         B2 same cut & one factor $k$ & $v_{ic}$, $a_i$, $q_c$, $B_t$ & same tables, own scenario \\
-        Plan LP & $x_s$ & $L_s$, $w_s$, $p_s$ (Q12), $T$ (Q13), protected creators & \texttt{exposure\_plan}; plan segments \\
+        Plan LP & $x_s$ & $L_s$, $w_s$, $p_s$ of last month, capacity $T$, protected creators & \texttt{exposure\_plan}; plan segments \\
         \bottomrule
     \end{tabular}
 
@@ -32,12 +32,12 @@
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{What-if and sensitivity analysis}
+\begin{frame}[t]{What-if and sensitivity analysis}
     \begin{columns}[T]
         \begin{column}{0.52\textwidth}
             \begin{tikzpicture}
                 \begin{axis}[
-                    width=\linewidth, height=5.2cm,
+                    width=\linewidth, height=4.6cm,
                     xlabel={Distributable budget $B$ (mVND)},
                     ylabel={Optimal watch time (M s)},
                     xmin=41, xmax=48, ymin=48.5, ymax=55.5,
@@ -55,111 +55,110 @@
             \scriptsize Plan LP on the worked example, $s_{\mathrm{new}} = 10\%$; each point is one solve.
         \end{column}
         \begin{column}{0.45\textwidth}
-            \small
-            \textbf{Fund $\to$ watch time.} The slope is the \textbf{shadow price} of the budget constraint: here 1 M s of watch time per additional mVND up to 45.6, then flat at 54.6, because the band of Tier 2 binds and more money buys nothing.
-
-            \vspace{0.2cm}
-            \textbf{What-if sweep.} The Plan page solves the LP over $s_{\mathrm{new}}$ (0\% to 50\%) and over a common $\psi$ (0 to 1); each LP takes about a millisecond.
+            \begin{block}{Sensitivity: budget $\to$ watch time}
+                \small
+                \begin{itemize}
+                    \item The slope is the \textbf{shadow price} of the budget: 1 M s of watch time per additional mVND.
+                    \item Above 45.6 mVND the curve is flat: the Tier 2 band binds, so more money buys nothing.
+                    \item Below 42.0 mVND no plan is feasible.
+                \end{itemize}
+            \end{block}
         \end{column}
     \end{columns}
+
+    \vspace{0.2cm}
+    \begin{block}{What-if sweeps on the Plan page}
+        \small
+        The same LP is also solved over the new-creator share $s_{\mathrm{new}}$ (0\% to 50\%) and over a common $\psi$ (0 to 1); each solve takes about a millisecond.
+    \end{block}
 
 \end{frame}
 
 %---------------------------------------------------------
 \begin{frame}{Goal seeking: from a target outcome back to a policy}
+    The decision maker states a target; the DSS returns the policy setting that reaches it.
+
+    \vspace{0.3cm}
+    \centering
     \small
-    \textbf{Step 1, one number.} The decision maker states the acceptable watch-time loss $x\%$. The DSS finds the largest common $\psi^{*}$ with $1 - W(\psi^{*})/W_{\mathrm{ref}} \le x\%$ by \textbf{bisection} ($W_{\mathrm{ref}}$: plan without lower bands).
+    \begin{tabular}{@{}p{0.34\textwidth}p{0.28\textwidth}p{0.3\textwidth}@{}}
+        \toprule
+        \textbf{Question} & \textbf{Answer from the DSS} & \textbf{Worked example} \\
+        \midrule
+        We accept losing at most 1\% of watch time. How strongly can we protect the established tiers? & The highest floor that every tier keeps, as a share of last month's traffic & Each tier keeps at least \alert{84.5\%} (75.6\% for a 0.5\% loss, 93.4\% for 1.5\%) \\
+        \addlinespace
+        How large can the new-creator share be without any top-up? & The largest share of traffic for new creators & \alert{22\%} (25\% if a 1.5 mVND top-up is accepted) \\
+        \bottomrule
+    \end{tabular}
 
     \vspace{0.2cm}
-    \begin{columns}[T]
-        \begin{column}{0.5\textwidth}
-            \scriptsize
-            \begin{tabular}{@{}lllr@{}}
-                \toprule
-                $\psi$ & T1 / T2 / NEW (M) & Watch & Lo ss \\
-                \midrule
-                $\le 0.667$ & 6.5 / 2.0 / 1.5 & 53.5 & 0\% \\
-                0.80 & 6.1 / 2.4 / 1.5 & 53.1 & 0.75\% \\
-                0.90 & 5.8 / 2.7 / 1.5 & 52.8 & 1.31\% \\
-                0.944 (max) & 5.67 / 2.83 / 1.5 & 52.67 & 1.56\% \\
-                \bottomrule
-            \end{tabular}
-
-            \vspace{0.1cm}
-            Worked example, $s_{\mathrm{new}} = 15\%$.
-        \end{column}
-        \begin{column}{0.46\textwidth}
-            \scriptsize
-            \begin{tabular}{@{}rr@{}}
-                \toprule
-                Loss limit $x$ & Answer $\psi^{*}$ \\
-                \midrule
-                0.5\% & 0.756 \\
-                1.0\% & 0.845 \\
-                1.5\% & 0.934 \\
-                \bottomrule
-            \end{tabular}
-
-            \vspace{0.2cm}
-            \small
-            \textbf{Second question}: the largest NEW share without forecast top-up is \alert{22\%}; allowing 1.5 mVND of top-up raises it to 25\%.
-        \end{column}
-    \end{columns}
+    \raggedright
+    \scriptsize Worked example of the Plan LP: 10 M impressions, budget 45 mVND.
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Goal seeking: the per-tier $\psi$ panel}
-    \textbf{Step 2, inspect each tier:} planned change, $\psi_s$ (default $\psi^{*}$), status and \textbf{price} of more protection.
+\begin{frame}{Goal seeking: checking each tier}
+    After the common floor is found, the panel shows for every tier its planned traffic change, its floor, its state and the watch time lost if the floor rises by 5 points.
 
-    \vspace{0.2cm}
+    \vspace{0.3cm}
+    \centering
     \small
-    \begin{tabular}{@{}lp{0.38\textwidth}p{0.38\textwidth}@{}}
+    \begin{tabular}{@{}p{0.15\textwidth}p{0.4\textwidth}p{0.37\textwidth}@{}}
         \toprule
-        \textbf{State} & \textbf{Meaning} & \textbf{Worked example at $\psi = 0.8$} \\
+        \textbf{State} & \textbf{Meaning} & \textbf{Example (floors at 80\%)} \\
         \midrule
-        \textcolor{green!50!black}{Free} & Floor not binding: protection costs nothing & T1: can be set to 1.0 at no cost, because T1 gains traffic \\
-        \textcolor{orange}{Binding} & Floor binding: protection costs watch time & T2: about 0.28\% of watch time per $+0.05$ of $\psi_{T2}$ \\
-        \textcolor{red}{Not feasible} & Floor above the upper band, or no plan & $\psi > 0.944$ \\
+        \textcolor{green!50!black}{Free} & The floor does not hold the tier back: protection costs nothing & Tier 1: protection up to 100\% at no cost, because Tier 1 gains traffic \\
+        \addlinespace
+        \textcolor{orange}{Binding} & The floor holds the tier up: protection costs watch time & Tier 2: +5 points cost about 0.28\% of watch time \\
+        \addlinespace
+        \textcolor{red}{Not feasible} & The floor is above the tier's maximum, or no plan exists & Floors above 94.4\% \\
         \bottomrule
     \end{tabular}
 
     \vspace{0.3cm}
-    \textbf{Step 3 (optional).} Edit one tier's floor; state and price update immediately. \textbf{Copy floors to the policy} and save a new version.
+    \raggedright
+    The decision maker can adjust one tier, then copies the floors into the policy and saves a new version.
 \end{frame}
 
 %---------------------------------------------------------
 \begin{frame}{Run life cycle and approval rules}
-    \begin{columns}[T]
-        \begin{column}{0.48\textwidth}
-            \centering
-            \begin{tikzpicture}[
-                st/.style={draw=BKTemplate, rounded corners, fill=BKTemplate!8, font=\scriptsize\bfseries, minimum width=1.9cm, minimum height=0.6cm},
-                ar/.style={-{Stealth}, thick, BKTemplate},
-                lb/.style={font=\tiny, midway}]
-                \node[st] (d) at (0,0) {DRAFT};
-                \node[st] (s) at (0,-1.3) {SUBMITTED};
-                \node[st] (a) at (-1.4,-2.6) {APPROVED};
-                \node[st] (r) at (1.4,-2.6) {REJECTED};
-                \node[st] (p) at (-1.4,-3.9) {PAID};
-                \draw[ar] (d) -- node[lb, right] {Analyst (creator)} (s);
-                \draw[ar] (s) -- node[lb, left] {Approver} (a);
-                \draw[ar] (s) -- node[lb, right] {Approver} (r);
-                \draw[ar] (a) -- node[lb, right] {Finance} (p);
-            \end{tikzpicture}
-        \end{column}
-        \begin{column}{0.5\textwidth}
-            \small
-            Approval requires:
-            \begin{itemize}
-                \item the approver is not the creator (database check);
-                \item the result is feasible;
-                \item the snapshot passed the quality gate;
-                \item no other run of the month is approved (partial unique index).
-            \end{itemize}
-            Every transition is recorded in \texttt{decision\_log}.
-        \end{column}
-    \end{columns}
-    \vspace{0.2cm}
-    \scriptsize Exposure plans follow the same states without PAID.
+    \centering
+    \begin{tikzpicture}[
+        st/.style={draw=BKTemplate, thick, rounded corners=3pt, fill=BKTemplate!8, font=\small\bfseries,
+                   minimum width=2.3cm, minimum height=0.8cm},
+        ar/.style={-{Stealth[length=2.5mm]}, thick, BKTemplate},
+        lb/.style={font=\scriptsize, text=black!70}]
+        \node[st] (d) at (0,0) {DRAFT};
+        \node[st] (s) at (3.6,0) {SUBMITTED};
+        \node[st] (a) at (7.2,0) {APPROVED};
+        \node[st] (p) at (10.8,0) {PAID};
+        \node[st] (r) at (7.2,-1.5) {REJECTED};
+        \draw[ar] (d) -- node[lb, above=2pt] {Analyst} (s);
+        \draw[ar] (s) -- node[lb, above=2pt] {Approver} (a);
+        \draw[ar] (a) -- node[lb, above=2pt] {Finance} (p);
+        \draw[ar] (s) |- node[lb, pos=0.75, above] {Approver} (r);
+    \end{tikzpicture}
+
+    \vspace{0.5cm}
+    \raggedright
+    \begin{block}{An approval is accepted only if}
+        \small
+        \begin{columns}[T]
+            \begin{column}{0.47\textwidth}
+                \begin{itemize}
+                    \item the approver did not prepare the run;
+                    \item the result is feasible;
+                \end{itemize}
+            \end{column}
+            \begin{column}{0.47\textwidth}
+                \begin{itemize}
+                    \item the snapshot passed the quality gate;
+                    \item no other run of the month is approved.
+                \end{itemize}
+            \end{column}
+        \end{columns}
+    \end{block}
+
+    \scriptsize Every transition is recorded in the decision log. Plans follow the same states without PAID.
 \end{frame}
 

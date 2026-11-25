@@ -2,23 +2,45 @@
 
 %---------------------------------------------------------
 \begin{frame}{Context: a short-video platform and its creators}
-    \begin{figure}
-            \centering
-    \includegraphics[width=0.8\textwidth]{Image/1-Introduction/Intro.png}
-    \end{figure}
+    \centering
+    \small TikTok, YouTube Shorts, Zalo Video: one operating model
+
+    \vspace{0.5cm}
+    \begin{tikzpicture}[
+        actor/.style={draw=BKTemplate, thick, rounded corners=3pt, fill=BKTemplate!8, align=center,
+                      minimum width=2.9cm, minimum height=1.1cm, font=\small},
+        flow/.style={-{Stealth[length=2.5mm]}, thick, BKTemplate},
+        lbl/.style={font=\scriptsize, align=center, text=black!75},
+        dec/.style={draw=red!70!black, rounded corners=2pt, fill=red!5, font=\scriptsize\bfseries,
+                    text=red!70!black, inner sep=3pt}]
+        \node[actor] (c) at (0,0) {\textbf{Creators}\\[-1pt]\scriptsize upload videos};
+        \node[actor] (r) at (4.6,0) {\textbf{Recommender}\\[-1pt]\scriptsize places videos in feeds};
+        \node[actor] (v) at (9.2,0) {\textbf{Viewers}\\[-1pt]\scriptsize watch and scroll};
+        \node[actor] (f) at (4.6,-2.8) {\textbf{Monthly creator fund}\\[-1pt]\scriptsize 5 bn VND, approved by Finance};
+
+        \draw[flow] (c) -- node[lbl, above] {videos} (r);
+        \draw[flow] (r) -- node[lbl, above] {impressions} (v);
+        \draw[flow] (v) |- node[lbl, pos=0.25, right] {qualified views\\($\ge$ 5 s)} (f);
+        \draw[flow] (f) -| node[lbl, pos=0.75, left] {pay per 1,000\\qualified views\\(RPM)} (c);
+
+        \node[dec, above=0.15cm of r] {Plan: traffic per segment};
+        \node[dec, below=0.15cm of f] {Pay: RPM per category, top-up};
+    \end{tikzpicture}
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Objectives and scope of the project}
+\begin{frame}[t]{Objectives and scope of the project}
     \begin{block}{Objective}
-        Build a decision support system that helps the platform decide, every month, \textbf{how much traffic} each creator segment receives and \textbf{how much each creator is paid}, using a data warehouse over six operational sources and two linear programming models.
+        Build a decision support system that helps the platform decide, every month, \textbf{how much traffic each creator segment receives} and \textbf{how much each creator is paid}, using a data warehouse over six operational sources and two linear programming models.
     \end{block}
 
-    \vspace{0.3cm}
+    \vspace{-0.3cm}
     \begin{columns}[T]
         \begin{column}{0.48\textwidth}
             \begin{block}{How a creator is paid}
+                \small
                 \begin{enumerate}
+                    \setlength{\itemsep}{1pt}
                     \item The recommender places videos in feeds; one appearance is an \textbf{impression}.
                     \item A play of at least 5 seconds is a \textbf{qualified view}.
                     \item Creators earn per 1,000 qualified views, at a rate (\textbf{RPM}) set per content category.

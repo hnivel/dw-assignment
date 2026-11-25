@@ -36,7 +36,7 @@
     \includegraphics[height=0.68\textheight]{Image/4-DataManagement/etl-flow.png}
 
     \small
-    Dimensions load before facts. Freezing the month runs Q1, Q2 (inputs as known at $\tau$) and Q9 (quality gate).
+    Dimensions load before facts. Freezing the month builds the marts (inputs as known at $\tau$) and runs the quality gate.
 \end{frame}
 
 %---------------------------------------------------------
@@ -103,7 +103,7 @@
             \begin{itemize}
                 \item Grain: one row per creator version $\times$ category $\times$ day.
                 \item A tier change adds one dimension row instead of rewriting facts.
-                \item Six extra analyses (X1 to X6) ran without a schema change.
+                \item Six extra analyses ran without a schema change.
             \end{itemize}
         \end{column}
         \begin{column}{0.48\textwidth}
@@ -167,7 +167,7 @@ GROUP BY tier
 
     \vspace{0.3cm}
     \begin{alertblock}{Why the split}
-        Only PostgreSQL can guarantee \textbf{one approved payout run per month}, even under concurrent approvals.
+        The warehouse answers large analytical queries; the approval workflow needs transactions. Only PostgreSQL guarantees \textbf{one approved payout run per month}, even when two approvers act at the same time.
     \end{alertblock}
 \end{frame}
 
@@ -175,8 +175,8 @@ GROUP BY tier
 \begin{frame}{Idea 7: no approval without a passed quality gate}
     \begin{columns}[T]
         \begin{column}{0.6\textwidth}
-            \scriptsize
-            \begin{tabular}{@{}rp{0.5\textwidth}ll@{}}
+            \small
+            \begin{tabular}{@{}rp{0.58\textwidth}ll@{}}
                 \toprule
                 \# & \textbf{Check} & \textbf{Limit} & \textbf{Severity} \\
                 \midrule
@@ -193,7 +193,7 @@ GROUP BY tier
             \small
             \begin{enumerate}
                 \item Bad rows go to \texttt{stg\_rejected}.
-                \item Freezing the month runs the six checks (Q9).
+                \item Freezing the month runs the six checks.
                 \item Results stored in \texttt{mart\_dq\_result}.
                 \item Approval of a run on a failed snapshot is refused (HTTP 409).
             \end{enumerate}

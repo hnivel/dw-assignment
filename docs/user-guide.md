@@ -75,7 +75,6 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 - Enter the largest acceptable watch-time loss (default 1%) and press *Find common ψ*. The page returns ψ*, the highest floor that every established tier can keep at that loss compared with the plan without floors, and the highest feasible floor. The tier table is filled with ψ*.
 - The tier table shows, per tier, the floor (editable), the planned change against last month, the state and the cost of raising that floor by 5 points. *Free* means the floor does not bind and protection costs nothing; *Binding* means the floor holds the tier up; *Not feasible* means the floor exceeds the upper band or no plan exists.
 - *Copy floors to the policy* writes the table into the policy form; *Save as new version* keeps them.
-- The chart shows watch time as a share of the plan without floors when every tier keeps the same floor, with the loss limit and ψ*.
 
 **Watch time against the budget.** Each point is a complete plan with the budget scaled from 80% to 120%. The slope is the watch time gained per additional VND (the shadow price of the budget); a flat part means that more budget adds nothing.
 
