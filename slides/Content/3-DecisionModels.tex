@@ -91,7 +91,7 @@
 
     \vspace{0.2cm}
     \small
-    The LP pays A exactly the floor without top-up ($1.5 \times 10{,}800 + 1.2 \times 9{,}000 = 27.0$ M), keeps EDU at $1.2\times$ GEN and places the cut on Entertainment, the category whose views surged.
+    The LP cuts Entertainment, where views surged, and pays A exactly the floor without top-up.
 \end{frame}
 
 %---------------------------------------------------------
@@ -127,7 +127,7 @@
     \end{columns}
 
     \vspace{0.1cm}
-    \begin{block}{Hard limit, checked before solving}
+    \begin{block}{Hard limit on the NEW share, shown on the Plan page}
         \centering
         $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}}/T \;\le\; s_{\mathrm{new}}^{\max} = 1 - \sum_{s \ne \mathrm{NEW}} \max(\psi_s L_s, \sigma_s T)/T$
     \end{block}
@@ -136,7 +136,7 @@
 %---------------------------------------------------------
 \begin{frame}{Plan LP: worked example (raising the NEW share)}
     \small
-    Segments: A (Tier 1, protected, 6.0 M impressions, floor 27.0 mVND), B (Tier 2, 3.0 M), C (NEW, 1.0 M). $T = 10$ M, $B = 45$ mVND, $\psi = 0.8$, $\upsilon = 1.2$; $w$ = 6 / 5 / 3 s and $p$ = 5 / 4 / 3 VND per impression for T1 / T2 / NEW.
+    T1 / T2 / NEW: $L$ = 6 / 3 / 1 M impressions, $w$ = 6 / 5 / 3 s, $p$ = 5 / 4 / 3 VND. $T = 10$ M, $B = 45$ mVND, $\psi = 0.8$, $\upsilon = 1.2$; A (Tier 1) protected with floor 27.0 mVND.
 
     \vspace{0.2cm}
     \setlength{\tabcolsep}{3.5pt}
@@ -153,17 +153,17 @@
     \end{tabular}
 
     \vspace{0.3cm}
-    Maximizing watch time favours Tier 1, which converts impressions into the most watch time; the LP therefore takes traffic from Tier 2 first, down to its band. At 25\% the plan reports a forecast top-up of 1.5 mVND for A; the top-up is decided by the Pay LP after the month.
+    Tier 1 yields the most watch time per impression, so Tier 2 gives up traffic first. The 1.5 mVND at 25\% is a forecast; the Pay LP decides the top-up.
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Choosing the tool: Excel, Power BI or a dedicated DSS}
+\begin{frame}[t]{Choosing the tool: Excel, Power BI or a dedicated DSS}
     \small
-    \begin{tabular}{@{}p{0.17\textwidth}p{0.24\textwidth}p{0.24\textwidth}p{0.26\textwidth}@{}}
+    \begin{tabular}{@{}p{0.13\textwidth}p{0.24\textwidth}p{0.23\textwidth}p{0.29\textwidth}@{}}
         \toprule
         & \textbf{Excel} & \textbf{Power BI} & \textbf{Our DSS} \\
         \midrule
-        Data volume & 600 M plays per month exceed 1 M rows per sheet & Large data needs pre-aggregation & Column-store warehouse over six sources \\
+        Data volume & 1 M rows per sheet; 600 M plays per month & Large data needs pre-aggregation & Column-store warehouse over six sources \\
         History & No row-level history & Depends on the source & SCD Type 2, audits as known at $\tau$ \\
         Optimization & Solver handles at most 200 variables & No built-in optimization & Two LPs (HiGHS), what-if, goal seeking \\
         Governance & Approval by e-mail & Activity log only & Roles, decision log, one approval per month \\
@@ -171,8 +171,8 @@
         \bottomrule
     \end{tabular}
 
-    \vspace{0.3cm}
+    \vspace{0.15cm}
     \begin{alertblock}{Decision}
-        The monthly decision needs data, optimization, history and approval together; only a dedicated DSS provides all four. The trade-off is the highest cost to build.
+        Only a dedicated DSS provides data, optimization, history and approval together, at the highest cost to build.
     \end{alertblock}
 \end{frame}

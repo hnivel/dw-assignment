@@ -39,7 +39,7 @@
 <div class="page" id="overview">
   <div class="eyebrow">Data management · warehouse 1.3</div>
   <h1>Everything the warehouse stores, layer by layer</h1>
-  <div class="sub">One ETL batch per month at τ (month end + 3 days, 12:00 UTC). Data moves left to right; model results return into the dss layer; approvals live in PostgreSQL.</div>
+  <div class="sub">One ETL batch per month at τ (month end + 3 days, 12:00 UTC). Data moves left to right; model results return into the results layer; approvals live in PostgreSQL.</div>
 
   <div class="flow">
     <div class="layer">
@@ -105,7 +105,7 @@
     <div class="arrow">→</div>
 
     <div class="layer">
-      <span class="tag">dss · 6 tables</span>
+      <span class="tag">results · 6 tables</span>
       <h2>Model results</h2>
       <div class="what">Written per run or plan; never overwritten</div>
       <div class="grp"><div class="t">dss_run_category_rpm</div><div class="item"><span class="g">run × category: rate r_c</span></div></div>
@@ -122,7 +122,7 @@
     <div class="note"><b>Outside the warehouse (PostgreSQL)</b><br>app_user, input_snapshot (τ), policy (versions), payout_run, exposure_plan, decision_log. Status, approvals and the one-approval-per-month rule.</div>
     <div class="note"><b>Loop back</b><br>Finance pays an approved run into S5 creator_payout; the next batch loads it into fact_finance_payout_month, which sets next month's floors.</div>
   </div>
-  <div class="legend"><span><span class="sw" style="border:1.5px solid #C96442"></span>focal layer</span><span><span class="sw" style="background:#F6E9E3;border:1px solid #C96442"></span>central fact of the star</span><span><span class="sw" style="background:#3C6E8F"></span>source system</span><span>Total in ClickHouse: 15 raw · 18 stg views + stg_rejected · 16 core · 4 mart · 6 dss · 1 metadata</span></div>
+  <div class="legend"><span><span class="sw" style="border:1.5px solid #C96442"></span>focal layer</span><span><span class="sw" style="background:#F6E9E3;border:1px solid #C96442"></span>central fact of the star</span><span><span class="sw" style="background:#3C6E8F"></span>source system</span><span>Total in ClickHouse: 15 raw · 18 stg views + stg_rejected · 16 core · 4 mart · 6 results · 1 metadata</span></div>
 </div>
 </body>
 </html>

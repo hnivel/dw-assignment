@@ -5,3 +5,4 @@ __pycache__/
 main.*
 !main.tex
 !main.pdf
+docs/

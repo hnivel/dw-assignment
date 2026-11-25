@@ -36,7 +36,7 @@ Details: [docs/architecture.md](docs/architecture.md).
 | `docs/` | Detailed documentation (see the list at the end of this page); `docs/diagrams/` holds the figures |
 | `dw-schema.md` | Warehouse and application schema 1.3, with the queries Q1 to Q15 and X1 to X6 |
 | `creator-resource-allocation-dss-spec-v2.md` | Specification: the problem, both models, KPIs, queries, data requirements |
-| `dw-schema-ddl.sql` | Warehouse DDL: 43 tables and 18 views (raw, stg, core, mart, dss) |
+| `dw-schema-ddl.sql` | Warehouse DDL: 43 tables and 18 views (raw, stg, core, mart, results) |
 | `dss-app-schema.sql` | Application database DDL: 6 tables |
 | `sources/` | DDL of the six source databases, one file per database |
 | `be/app/world.py` | World simulator: writes each month into the six sources |

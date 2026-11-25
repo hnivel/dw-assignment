@@ -1,110 +1,52 @@
 \section{Evaluation}
 
 %---------------------------------------------------------
-\begin{frame}{Evaluation setup: a simulated platform history}
-    \small
-    A deterministic world simulator (seed 20260101) writes each month into the six source databases, including dirty data, late audits, 3\% fraudulent creators and the Tet surge (10 to 25 February: Entertainment views $\times 1.8$, Music $\times 1.5$, General $\times 1.3$). The bootstrap replays January to May 2026 with 2,000 initial creators through the full cycle.
-
-    \vspace{0.2cm}
-    \begin{tabular}{@{}lrrrrr@{}}
-        \toprule
-        \textbf{Month 2026} & \textbf{Views (M)} & \textbf{Qualified (M)} & \textbf{Impressions (M)} & \textbf{NEW share} & \textbf{Creators} \\
-        \midrule
-        January & 555.3 & 443.9 & 1,245.2 & 10.2\% & 2,081 \\
-        February & 727.8 & 582.0 & 1,615.2 & 8.6\% & 2,181 \\
-        March & 671.1 & 536.7 & 1,461.5 & 9.4\% & 2,290 \\
-        April & 675.1 & 539.8 & 1,551.3 & 12.3\% & 2,410 \\
-        May & 725.3 & 580.0 & 1,591.9 & 10.3\% & 2,530 \\
-        \bottomrule
-    \end{tabular}
-
-    \vspace{0.2cm}
-    Volumes are of the order of the target platform ($\sim$600 M plays, $\sim$1.5 B impressions per month). Views respond to a plan with a saturating curve ($m_s^{\alpha_s}$, $\alpha$ from 0.6 for NEW to 0.9 for Tier 1).
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{Results: the DSS against the two baselines}
+    \centering
     \small
-    \begin{tabular}{@{}llcccc@{}}
+    \begin{tabular}{@{}lc ccc ccc@{}}
         \toprule
-        & & \multicolumn{2}{c}{\textbf{Budget used}} & & \\
-        \textbf{Month} & \textbf{Gate} & \textbf{DSS} & \textbf{B2 same cut} & \textbf{B1 keep rates} & \textbf{Below floor (DSS / B2 / B1)} \\
+        & & \multicolumn{3}{c}{\textbf{Budget used}} & \multicolumn{3}{c}{\textbf{Creators below floor}} \\
+        \cmidrule(lr){3-5} \cmidrule(l){6-8}
+        \textbf{Month} & \textbf{Gate} & \textbf{DSS} & \textbf{B2} & \textbf{B1} & \textbf{DSS} & \textbf{B2} & \textbf{B1} \\
         \midrule
-        January & PASS & 100.00\% & 100.00\% & 98.03\% & 0 / 0 / 0 \\
-        February (Tet) & PASS & 100.00\% & 100.00\% & \alert{126.58\%} & 0 / \alert{42} / \alert{10} \\
-        March & PASS & 100.00\% & 100.00\% & 91.86\% & 0 / \alert{48} / \alert{62} \\
-        April & PASS & 100.00\% & 100.00\% & 98.11\% & 0 / \alert{79} / \alert{82} \\
-        May & PASS & 100.00\% & 100.00\% & 99.56\% & 0 / \alert{53} / \alert{54} \\
+        January & PASS & 100\% & 100\% & 98.0\% & 0 & 0 & 0 \\
+        February (Tet) & PASS & 100\% & 100\% & \alert{126.6\%} & 0 & \alert{42} & \alert{10} \\
+        March & PASS & 100\% & 100\% & 91.9\% & 0 & \alert{48} & \alert{62} \\
+        April & PASS & 100\% & 100\% & 98.1\% & 0 & \alert{79} & \alert{82} \\
+        May & PASS & 100\% & 100\% & 99.6\% & 0 & \alert{53} & \alert{54} \\
         \bottomrule
     \end{tabular}
+
+    \vspace{0.1cm}
+    \scriptsize B2: same cut for all rates. B1: keep last month's rates.
 
     \vspace{0.3cm}
+    \raggedright
     \begin{alertblock}{Finding}
-        In every month the DSS spends exactly the budget and leaves no protected creator below the floor. Keeping last month's rates overspends or underspends; a uniform cut breaks between 42 and 79 floors. January has no protected creators, because nobody was paid in December. From February the budget is 5.0 bn VND, because last month's reserve of 200 M VND is added.
+        Only the DSS spends exactly the budget with no protected creator below the floor in every month. B1 misses the budget; B2 breaks 42 to 79 floors.
     \end{alertblock}
 
     \vspace{0.1cm}
-    \scriptsize Bootstrap with 2,000 creators: floor $= 0.9 \times$ mean pay of the last three months, $B_t$ with the reserve carried in, $d_{\min} = 500{,}000$.
+    \scriptsize 2,000 creators; floor $= 0.9 \times$ mean pay of the last three months; budget 5.0 bn VND from February (reserve carried in).
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{February (Tet): only the DSS keeps both promises}
-    \begin{columns}[T]
-        \begin{column}{0.52\textwidth}
-            \begin{tikzpicture}
-                \begin{axis}[
-                    ybar, bar width=9pt,
-                    width=\linewidth, height=5.4cm,
-                    ylabel={RPM (VND per 1,000 views)},
-                    symbolic x coords={ENT,MUSIC,GEN,EDU},
-                    xtick=data, ymin=0, ymax=14500,
-                    legend style={font=\scriptsize, at={(0.5,0.97)}, anchor=north, legend columns=2},
-                    tick label style={font=\scriptsize}, label style={font=\scriptsize},
-                    scaled y ticks=false,
-                    yticklabel style={/pgf/number format/1000 sep={,}},
-                ]
-                    \addplot[fill=gray!40] coordinates {(ENT,9588) (MUSIC,10909) (GEN,9091) (EDU,10909)};
-                    \addplot[fill=BKTemplate] coordinates {(ENT,6883) (MUSIC,8369) (GEN,6526) (EDU,9972)};
-                    \legend{January (approved), February (DSS)}
-                \end{axis}
-            \end{tikzpicture}
-        \end{column}
-        \begin{column}{0.45\textwidth}
-            \small
-            \begin{itemize}
-                \item At January's rates, February would cost \alert{126.58\%} of the 5.0 bn VND budget.
-                \item A uniform cut leaves \alert{42} protected creators below the floor.
-                \item The DSS pays exactly 100\% with \textbf{0} below the floor: Entertainment and General fall most ($-28.2\%$; ENT from 9,588 to 6,883 VND), while Education stays close to January (9,972 VND).
-                \item Top-up: about 141 M VND (2.8\% of pay); the rest is earned on views.
-            \end{itemize}
-        \end{column}
-    \end{columns}
-\end{frame}
-
-%---------------------------------------------------------
-\begin{frame}{Open gap: the Plan LP does not pay for the top-up it causes}
+\begin{frame}[t]{Open gaps found in the replayed history}
     \small
-    \textbf{Gap.} C4 prices this month's traffic $T$ at last month's pay per impression $p_s$, and the forecast top-up is only reported. When the budget binds, the plan cuts the expensive Tier 1 traffic; the Pay LP then finances the resulting top-up by lowering every rate.
-
-    \vspace{0.15cm}
-    \scriptsize
-    \begin{tabular}{@{}lccccc@{}}
+    \begin{tabular}{@{}p{0.25\textwidth}p{0.4\textwidth}p{0.28\textwidth}@{}}
         \toprule
-        \textbf{April 2026, same inputs} & \textbf{NEW share} & \textbf{T1} & \textbf{T2, T3} & \textbf{Forecast top-up} & \textbf{Watch time} \\
+        \textbf{Gap} & \textbf{Evidence} & \textbf{Direction} \\
         \midrule
-        Current: top-up reported & 12.3\% & $-14\%$ & $+20\%$ & 222 M (actual Pay: 393 M) & 34,406 \\
-        Tested: top-up inside C4 ($u_i \ge F_i - m_i x_{T1}/L_{T1}$) & \alert{21.5\%} & $+4\%$ & $-20\%$ & 58 M & 33,898 \\
-        Tested: plus $x_{\mathrm{NEW}} \le 2\, s_{\mathrm{new}} T$ & \multicolumn{5}{c}{\alert{infeasible}} \\
+        The plan does not pay for the top-up it causes & April: the plan cuts Tier 1 by 14\%; forecast top-up 222 M VND, actual \alert{393 M}, financed by lowering every rate & Anticipate the rate cut in the budget constraint C4 \\
+        \addlinespace
+        Views saturate, the plan assumes proportional views & April: NEW receives 39\% more traffic, actual pay \alert{18\%} below forecast; Tier 3 (+20\%) \alert{12\%} below & Fit a piecewise-linear watch-time curve on past months \\
+        \addlinespace
+        Floors after a surge month & The three-month mean keeps the Tet pay in the floors: top-up 141 M VND in February, 91 M in March & Cap the top-up; exclude seasonal months from the mean \\
+        \addlinespace
+        Plan in a surge month & February: capacity 30\% above January; no feasible plan at the default $\psi$, so February runs on organic traffic & Lower $\psi$ by policy, or plan several months jointly \\
         \bottomrule
     \end{tabular}
-
-    \vspace{0.15cm}
-    \small
-    \begin{itemize}
-        \item \textbf{Why the tests fail.} Watch time per VND is almost equal across segments (6.8 to 7.0 s per VND), because pay follows views. Once the budget binds, the leftover traffic goes to the segment that is cheapest per impression and has no upper bound: NEW. Capping NEW leaves no place for that traffic.
-        \item \textbf{Decision.} Keep the forecast top-up reported; the Approver judges it before approving the plan.
-        \item \textbf{Direction.} Anticipate the rate cut in C4 (for example, scale $p_s$ by $\sum_s L_s / T$) or plan several months jointly.
-    \end{itemize}
 \end{frame}
 
 %---------------------------------------------------------
@@ -114,17 +56,13 @@
         \toprule
         \textbf{Program} & \textbf{Mechanism} & \textbf{Relation to this DSS} \\
         \midrule
-        YouTube Shorts & Monthly creator pool divided by share of engaged views; creator keeps 45\% & Pro-rata merit; no floor, no rate stability \\
+        YouTube Shorts\footcite{youtube26shorts} & Monthly creator pool divided by share of engaged views; creator keeps 45\% & Pro-rata merit; no floor, no rate stability \\
         TikTok Creator Fund (2020 to 2023) & Fixed fund; division not published & Same fixed-fund setting as the Pay LP \\
-        TikTok Creator Rewards (2024) & Pay per 1,000 qualified views ($>5$ s), rate varies & Qualified views and engagement bonus \\
+        TikTok Creator Rewards (2024)\footcite{tiktok24rewards} & Pay per 1,000 qualified views ($>5$ s), rate varies & Qualified views and engagement bonus \\
         Spotify, Deezer & Pro-rata streamshare; artist-centric weighting & Weighting of consumption by quality \\
         \bottomrule
     \end{tabular}
 
-    \vspace{0.3cm}
-    \begin{alertblock}{Gap addressed}
-        None of these programs publishes an optimization model\footcite{youtube26shorts,tiktok24rewards}. A linear program that sets one rate per category under a budget equality, floors for protected creators and limited rate changes is specific to this project; the floor is a design choice of the team.
-    \end{alertblock}
 \end{frame}
 
 %---------------------------------------------------------
@@ -134,12 +72,12 @@
         \toprule
         \textbf{Work} & \textbf{Use in this project} \\
         \midrule
-        Fairness of exposure in rankings\newline\scriptsize\citeauthor{singh18fairness} (2018) & Fairness as linear constraints on exposure; the cost of fairness as utility lost. The Plan LP applies the same idea per segment and month. \\
-        Attention as investment\newline\scriptsize\citeauthor{hu26attention} (2026) & Early exposure is a precondition for a signal on new creators; motivates the dose $d_{\min}$ and the concave benefit of exposure. \\
-        Dynamic traffic allocation\newline\scriptsize\citeauthor{wang26dynamic} (2026) & Equal sharing is inefficient; the marginal value of traffic falls as creators grow. \\
-        Replenishable budgets\newline\scriptsize\citeauthor{chiefari26replenishable} (2026) & Idea of a released reserve; Lagrange multiplier of the budget as shadow price. \\
-        Generative optimization with global constraints\newline\scriptsize\citeauthor{chen26generative} (2026) & Global budget constraints through Lagrange multipliers; otherwise out of scope. \\
-        Uplift modeling with cost\newline\scriptsize\citeauthor{zhao19uplift} (2019) & Future work: targeting top-ups where they change creator behaviour. \\
+        Fairness of exposure in rankings\newline\scriptsize\citeauthor{singh18fairness} (2018) & Fairness as linear constraints on exposure; the Plan LP applies it per segment. \\
+        Attention as investment\newline\scriptsize\citeauthor{hu26attention} (2026) & Early exposure for new creators; motivates the dose $d_{\min}$. \\
+        Dynamic traffic allocation\newline\scriptsize\citeauthor{wang26dynamic} (2026) & Equal sharing is inefficient; motivates a multi-period plan. \\
+        Replenishable budgets\newline\scriptsize\citeauthor{chiefari26replenishable} (2026) & Reserve carried over; shadow price of the budget. \\
+        Generative optimization with global constraints\newline\scriptsize\citeauthor{chen26generative} (2026) & Global budget constraints via Lagrange multipliers. \\
+        Uplift modeling with cost\newline\scriptsize\citeauthor{zhao19uplift} (2019) & Future work: targeted top-ups. \\
         \bottomrule
     \end{tabular}
 \end{frame}
