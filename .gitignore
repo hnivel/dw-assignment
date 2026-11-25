@@ -1,4 +1,8 @@
 be/.venv/
 __pycache__/
 .pytest_cache/
+
+main.*
+!main.tex
+!main.pdf
 docs/

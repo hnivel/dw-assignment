@@ -71,8 +71,8 @@
 
     \vspace{0.3cm}
     \begin{itemize}
-        \item Equal sharing is not the goal: it tends to spread traffic over creators with little growth potential\footcite{wang26dynamic}.
-        \item The two components compete for the same impressions: a stronger stability guarantee leaves less room for new creators.
-        \item The LP guarantees quotas per segment; the recommender allocates within a segment.
+        \item We do not split impressions equally: an equal split wastes traffic on creators who are unlikely to grow\footcite{wang26dynamic}.
+        \item Impressions are limited, so the two components trade off: more protection for established creators leaves fewer impressions for new ones.
+        \item Two levels of decision: the LP sets the quota of each segment, and the recommender chooses which creators in the segment get it.
     \end{itemize}
 \end{frame}

@@ -2,7 +2,17 @@
 
 %---------------------------------------------------------
 \begin{frame}{Context: a short-video platform and its creators}
-    Short-video platforms (TikTok, YouTube Shorts, Zalo Video): a recommender decides whose videos are seen, and a monthly creator fund pays the creators.
+    \begin{figure}
+            \centering
+    \includegraphics[width=0.8\textwidth]{Image/1-Introduction/Intro.png}
+    \end{figure}
+\end{frame}
+
+%---------------------------------------------------------
+\begin{frame}{Objectives and scope of the project}
+    \begin{block}{Objective}
+        Build a decision support system that helps the platform decide, every month, \textbf{how much traffic} each creator segment receives and \textbf{how much each creator is paid}, using a data warehouse over six operational sources and two linear programming models.
+    \end{block}
 
     \vspace{0.3cm}
     \begin{columns}[T]
@@ -31,33 +41,6 @@
                     \bottomrule
                 \end{tabular}
             \end{block}
-        \end{column}
-    \end{columns}
-\end{frame}
-
-%---------------------------------------------------------
-\begin{frame}{Objectives and scope of the project}
-    \begin{block}{Objective}
-        Help the platform decide every month \textbf{how much traffic} each creator segment receives and \textbf{how much each creator is paid}, using a data warehouse and two linear programs.
-    \end{block}
-
-    \begin{columns}[T]
-        \begin{column}{0.48\textwidth}
-            \textbf{Contributions}
-            \begin{itemize}
-                \item A business problem with explicit decision makers and measurable goals.
-                \item Two linear programs: the \alert{Plan LP} (traffic) and the two-stage \alert{Pay LP} (rates and top-ups).
-                \item A ClickHouse warehouse with five layers, SCD Type 2 history and a quality gate.
-                \item A model management subsystem with versioned policies, what-if, goal seeking and exact rerun.
-            \end{itemize}
-        \end{column}
-        \begin{column}{0.48\textwidth}
-            \textbf{Scope}
-            \begin{itemize}
-                \item Generated data: realistic, dirty data in six real source databases.
-                \item The application covers the full monthly cycle for three roles: Analyst, Approver and Finance.
-                \item Evaluation replays January to May 2026 with 2,000 creators.
-            \end{itemize}
         \end{column}
     \end{columns}
 \end{frame}
