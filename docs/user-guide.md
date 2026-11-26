@@ -63,26 +63,13 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 
 **Last month, per creator group.** The starting point of the plan: for each group, last month's impressions (L, millions), watch time per impression in seconds (w) and pay per impression in VND at last month's approved rates (p).
 
-**Plan result.** A selector lists the plans calculated for the month (by calculation time), followed by the result and status pills and the plan's settings. For a feasible plan the table shows, per group: last month's impressions, planned impressions, the change, the forecast pay at last month's rates, and *Top-up risk* (for Tier 1, the forecast top-up when the plan gives Tier 1 less than the floor share of last month's traffic; otherwise *None*). For an infeasible plan, a red notice explains why: either the minimum share for new creators exceeds the limit allowed by ψ, or paying for the planned traffic at last month's rates would exceed the budget.
+**Plan result.** A selector lists the plans calculated for the month by policy version and calculation time, followed by the result and status pills and the plan's settings, starting with the policy version the plan used. For a feasible plan the table shows, per group: last month's impressions, planned impressions, the change, the forecast pay at last month's rates, and *Top-up risk* (for Tier 1, the forecast top-up when the plan gives Tier 1 less than the floor share of last month's traffic; otherwise *None*). For an infeasible plan, a red notice explains why: either the minimum share for new creators exceeds the limit allowed by ψ, or paying for the planned traffic at last month's rates would exceed the budget.
 
 **Charts.**
 
 - *Watch time against the new-creator share.* Each point is a complete plan at the policy's ψ for a minimum new-creator share from 0% to 50% (in steps of 2%); the vertical axis is total watch time in million hours. The red dashed line marks the limit s_new_max, the grey dotted line the policy's s_new. The flat part of the curve is where the minimum does not bind; beyond the limit no plan exists.
-- *Effect of the established tiers' minimum share.* The same curve with ψ = 80% and ψ = 90% for every tier (upper bands and share floors from the policy). A higher ψ protects established creators but ends the curve earlier.
-
-**Retention floors for established tiers.** Choose the retention floor ψ by the watch time it costs:
-
-- Enter the largest acceptable watch-time loss (default 1%) and press *Find common ψ*. The page returns ψ*, the highest floor that every established tier can keep at that loss compared with the plan without floors, and the highest feasible floor. The tier table is filled with ψ*.
-- The tier table shows, per tier, the floor (editable), the planned change against last month, the state and the cost of raising that floor by 5 points. *Free* means the floor does not bind and protection costs nothing; *Binding* means the floor holds the tier up; *Not feasible* means the floor exceeds the upper band or no plan exists.
-- *Copy floors to the policy* writes the table into the policy form; *Save as new version* keeps them.
 
 **Watch time against the budget.** Each point is a complete plan with the budget scaled from 80% to 120%. The slope is the watch time gained per additional VND (the shadow price of the budget); a flat part means that more budget adds nothing.
-
-**Goal seeking.** A question that starts from a target outcome and returns the policy setting that achieves it:
-
-- *Maximum new-creator share.* Set the forecast top-up limit (default 50 M VND; replaced by the current plan's forecast top-up once a plan is calculated) and, optionally, the watch-time loss limit against last month (default 5%; leave empty for no limit), then press *Calculate*. The answer is the highest s_new, at the policy's bands, that meets both limits, with the equivalent number of impressions per new creator (d_min). On the worked example with no top-up allowed the answer is 22%.
-
-Each answer also states the watch time, the forecast top-up and the traffic change of every group. When no setting meets the target, the page states "No feasible setting meets this target. Relax the target and recalculate."
 
 ## 4. Recommender (step 02, during the month)
 
@@ -174,6 +161,13 @@ For each, the result, the status, the available actions, and after *Reproduce th
 | Education rate ÷ General rate | Must be at least μ |
 
 **Rate per 1,000 views.** A bar chart per category: last month's rate and the rate of each approach, in VND.
+
+**Goal seeking.** Shown once the recommended run is calculated. Two questions start from a target and return the setting that reaches it, solved on the month's frozen data with the run's policy:
+
+- *Highest floor within a top-up limit.* Enter the top-up Finance accepts (default 50 M VND) and press *Calculate*. The answer is the highest floor ratio (share of the mean pay of the last three months) whose minimal top-up stays within the limit, with the resulting top-up and largest rate cut. In February 2026 (Tết), a 50 M VND limit gives a floor of about 80% instead of 90%.
+- *Budget that limits the rate cut.* Enter the largest acceptable rate cut against last month (default 15%) and press *Calculate*. The answer is the smallest budget for which no category rate falls by more than that share, searched up to twice the current budget. In February 2026, keeping every cut within 15% needs about 5.79 bn VND instead of 5.0 bn VND.
+
+Both answers are information for the decision; to use them, change the policy on the Plan page (floor) or the fund, and calculate the payouts again.
 
 **How creator income changes.** Per approach and per tier (or per main category): the number of eligible creators paid last month, the median change of pay against last month, the change of the worst 10% of creators, and the number below their floor.
 

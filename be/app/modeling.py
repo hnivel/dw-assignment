@@ -1,7 +1,7 @@
-"""What-if sweep and goal-seeking over the plan LP. Pure functions: no database access."""
+"""What-if sweep over the plan LP and goal-seeking over the pay LP. Pure functions: no database access."""
 from dataclasses import dataclass, replace
 
-from .solver import forecast_topup, lower_bounds, new_share_max, solve_plan
+from .solver import PaySolution, forecast_topup, solve_pay, solve_plan
 
 
 @dataclass
@@ -51,24 +51,6 @@ def sweep(inputs: PlanInputs, s_new_values: list[float], psi_values: list[float 
     return rows
 
 
-def common_psi(inputs: PlanInputs, s_new: float, max_watch_loss: float, tolerance: float = 1e-4) -> dict | None:
-    """Largest psi, applied to every established tier, whose watch time stays within max_watch_loss of the plan
-    without lower bands (psi = 0, other constraints kept). Bisection is valid because a larger psi only shrinks the
-    feasible region, so feasibility and watch time cannot improve as psi grows."""
-    def at(psi: float) -> dict:
-        return _row(inputs, s_new, {s: psi for s in inputs.psi}) | {"psi": psi}
-
-    reference = at(0.0)
-    if not reference["feasible"]:
-        return None
-    psi_max = _largest(lambda psi: at(psi)["feasible"], tolerance)
-    psi = _largest(lambda psi: psi <= psi_max and at(psi)["watch_time"]
-                   >= (1 - max_watch_loss) * reference["watch_time"] - 1e-9, tolerance)
-    best = at(psi)
-    return best | {"psi_max": psi_max, "reference_watch_time": reference["watch_time"],
-                   "watch_loss": 1 - best["watch_time"] / reference["watch_time"]}
-
-
 def _largest(holds, tolerance: float) -> float:
     """Largest value in [0, 1] for which a monotone predicate holds, assuming it holds at 0."""
     if holds(1.0):
@@ -80,53 +62,65 @@ def _largest(holds, tolerance: float) -> float:
     return low
 
 
-def tier_status(inputs: PlanInputs, s_new: float, psi: dict[str, float], step: float = 0.05) -> dict:
-    """Plan at the given psi per tier, with each tier's state (free: its lower bound does not bind; binding;
-    infeasible: lower bound above upper bound or no plan) and price: the share of reference watch time lost by
-    raising that tier's psi by step."""
-    reference = _row(inputs, s_new, {s: 0.0 for s in inputs.psi})
-    row = _row(inputs, s_new, psi)
-    lower = lower_bounds(inputs.last, inputs.total, psi, inputs.min_share)
-    tiers = []
-    for segment in inputs.psi:
-        overlap = lower[segment] > inputs.upper[segment] * inputs.last[segment] + 1e-9
-        if overlap or not row["feasible"] or not reference["feasible"]:
-            tiers.append({"segment": segment, "psi": psi[segment], "state": "infeasible", "price": None,
-                          "change": None})
-            continue
-        raised = _row(inputs, s_new, psi | {segment: psi[segment] + step})
-        tiers.append({
-            "segment": segment, "psi": psi[segment], "change": row["change"][segment],
-            "state": "binding" if row["impressions"][segment] <= lower[segment] + 1e-6 else "free",
-            "price": (row["watch_time"] - raised["watch_time"]) / reference["watch_time"] if raised["feasible"] else None,
-        })
-    return row | {"psi": psi, "tiers": tiers, "reference_watch_time": reference["watch_time"],
-                  "watch_loss": 1 - row["watch_time"] / reference["watch_time"]
-                  if row["feasible"] and reference["feasible"] else None}
-
-
 def budget_sweep(inputs: PlanInputs, s_new: float, budgets: list[float]) -> list[dict]:
     """Optimal watch time for each budget (in budget units) at the policy's bands."""
     return [_row(replace(inputs, budget=b), s_new, inputs.psi) | {"budget": b} for b in budgets]
 
 
-def seek_s_new(inputs: PlanInputs, max_topup: float = 0.0, max_watch_loss: float | None = None,
-               step: float = 0.001) -> dict | None:
-    max_s_new = new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share)
-    baseline_watch = sum(inputs.watch[s] * inputs.last[s] for s in inputs.last)
-    steps = int(round(max(max_s_new, 0) / step + 1e-9))
-    best = None
-    for k in range(steps + 1):
-        s_new = round(k * step, 10)
-        if s_new > max_s_new + 1e-9:
-            break
-        row = _row(inputs, s_new, inputs.psi)
-        if not row["feasible"] or row["forecast_topup"] > max_topup + 1e-6:
-            continue
-        if max_watch_loss is not None and row["watch_time"] < (1 - max_watch_loss) * baseline_watch - 1e-9:
-            continue
-        best = row
-    if best is None:
+@dataclass
+class PayInputs:
+    views: dict[str, float]                                   # V_c, weighted views per category
+    protected: dict[str, tuple[dict[str, float], float, float]]  # creator -> (views per category, F_i, a_i)
+    adjustment_total: float                                   # sum of a_i
+    rates_prev: dict[str, float]                              # q_c
+    budget: float                                             # B_t in VND
+    floor_ratio: float                                        # ratio behind the floors F_i
+    edu_multiplier: float
+    rate_min: float
+    topup_tolerance: float
+
+
+def _pay(inputs: PayInputs, budget: float, floor_ratio: float) -> PaySolution:
+    scale = floor_ratio / inputs.floor_ratio
+    protected = {i: (views, floor * scale, adjustment) for i, (views, floor, adjustment) in inputs.protected.items()}
+    return solve_pay(inputs.views, protected, inputs.adjustment_total, inputs.rates_prev, budget,
+                     inputs.edu_multiplier, inputs.rate_min, inputs.topup_tolerance)
+
+
+def max_rate_cut(rates: dict[str, float], rates_prev: dict[str, float]) -> float:
+    """Largest relative decrease of a category rate against last month; increases count as no cut."""
+    return max([0.0] + [(q - rates[c]) / q for c, q in rates_prev.items() if c in rates and q > 0])
+
+
+def _summary(inputs: PayInputs, solution: PaySolution) -> dict:
+    return {"topup_vnd": solution.topup_best, "max_rate_cut": max_rate_cut(solution.rates, inputs.rates_prev),
+            "rates": solution.rates}
+
+
+def seek_floor_ratio(inputs: PayInputs, max_topup: float) -> dict | None:
+    """Largest floor ratio whose minimal top-up stays within max_topup. A lower floor never needs more top-up, so
+    the answer is found by bisection."""
+    def holds(ratio: float) -> bool:
+        solution = _pay(inputs, inputs.budget, ratio)
+        return solution.status == "OPTIMAL" and solution.topup_best <= max_topup + 1
+
+    if not holds(0.0):
         return None
-    best["s_new"] = round(best["s_new"], 6)
-    return best
+    ratio = _largest(holds, 1e-4)
+    return _summary(inputs, _pay(inputs, inputs.budget, ratio)) | {"floor_ratio": ratio}
+
+
+def seek_budget_for_rate_cut(inputs: PayInputs, max_cut: float) -> dict | None:
+    """Smallest budget, up to twice the current one, for which no category rate falls by more than max_cut. A larger
+    budget lets the rates stay closer to last month, so the answer is found by bisection."""
+    def holds(budget: float) -> bool:
+        solution = _pay(inputs, budget, inputs.floor_ratio)
+        return solution.status == "OPTIMAL" and max_rate_cut(solution.rates, inputs.rates_prev) <= max_cut + 1e-9
+
+    low, high = 0.0, 2 * inputs.budget
+    if not holds(high):
+        return None
+    while high - low > inputs.budget * 1e-4:
+        middle = (low + high) / 2
+        low, high = (low, middle) if holds(middle) else (middle, high)
+    return _summary(inputs, _pay(inputs, high, inputs.floor_ratio)) | {"budget_vnd": high}

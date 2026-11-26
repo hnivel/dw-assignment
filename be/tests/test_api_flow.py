@@ -66,6 +66,10 @@ def test_monthly_cycle(api, policy):
 
     top = api.get(f"/api/runs/{dss_run}/creators?limit=1").json()[0]
     assert api.get(f"/api/runs/{dss_run}/creators/{top['creator_id']}").json()
+    floor = api.post(f"/api/runs/{dss_run}/seek-floor", json={"max_topup_vnd": 1e12}).json()
+    assert floor["floor_ratio"] == pytest.approx(1.0, abs=1e-3)
+    fund = api.post(f"/api/runs/{dss_run}/seek-fund", json={"max_rate_cut": 1.0}).json()
+    assert fund["budget_vnd"] <= fund["current_budget_vnd"] + 1
 
     assert decide(api, "runs", dss_run, "approve", APPROVER) == 409    # still a draft
     assert decide(api, "runs", dss_run, "submit", ANALYST) == 200
@@ -94,14 +98,8 @@ def test_model_management(api, policy):
     ref = {"month_key": MONTH, "policy_id": policy["policy_id"], "policy_version": policy["version"]}
     sweep = api.post("/api/exposure/sweep", json=ref | {"s_new_values": [0.05, 0.1, 0.99], "psi_values": [None]}).json()
     assert [row["feasible"] for row in sweep] == [True, True, False]
-    seek = api.post("/api/exposure/seek-psi", json=ref | {"s_new": 0.1, "max_watch_loss": 0.05})
-    assert seek.status_code == 200 and seek.json()["feasible"]
-    status = api.post("/api/exposure/psi-status", json=ref | {"s_new": 0.1, "psi": {"T1": 0.8, "T2": 0.8, "T3": 0.8}})
-    assert status.status_code == 200 and len(status.json()["tiers"]) == 3
     sensitivity = api.post("/api/exposure/budget-sweep", json=ref | {"s_new": 0.1, "factors": [0.9, 1.0, 1.1]}).json()
     assert [row["factor"] for row in sensitivity] == [0.9, 1.0, 1.1]
-    seek = api.post("/api/exposure/seek-s-new", json=ref | {"max_topup_vnd": 1e12})
-    assert seek.status_code == 200 and seek.json()["s_new"] > 0
     assert {m["name"] for m in api.get("/api/models").json()} == {"Pay LP", "B1 keep rates", "B2 uniform scaling", "Plan LP"}
 
 

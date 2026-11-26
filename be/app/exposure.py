@@ -6,7 +6,7 @@ from decimal import Decimal
 
 from . import months
 from .db import app_db, run_query, warehouse
-from .modeling import PlanInputs, budget_sweep, common_psi, new_share_from_dose, seek_s_new, sweep, tier_status
+from .modeling import PlanInputs, budget_sweep, new_share_from_dose, sweep
 from .snapshot import approved_run_id, reserve_carry_in
 from .solver import forecast_topup, lower_bounds, new_share_max, solve_plan
 
@@ -158,19 +158,6 @@ def what_if(month_key: int, policy_id: str, policy_version: int, s_new_values: l
     return sweep(_inputs(month_key, policy)[0], s_new_values, psi_values)
 
 
-def goal_seek_psi(month_key: int, policy_id: str, policy_version: int, s_new: float,
-                  max_watch_loss: float) -> dict | None:
-    with app_db() as conn:
-        policy = _policy(conn, policy_id, policy_version)
-    return common_psi(_inputs(month_key, policy)[0], s_new, max_watch_loss)
-
-
-def psi_status(month_key: int, policy_id: str, policy_version: int, s_new: float, psi: dict[str, float]) -> dict:
-    with app_db() as conn:
-        policy = _policy(conn, policy_id, policy_version)
-    return tier_status(_inputs(month_key, policy)[0], s_new, psi)
-
-
 def budget_sensitivity(month_key: int, policy_id: str, policy_version: int, s_new: float,
                        factors: list[float]) -> list[dict]:
     """Optimal watch time when the budget B_t is scaled by each factor; budgets reported in VND."""
@@ -179,13 +166,6 @@ def budget_sensitivity(month_key: int, policy_id: str, policy_version: int, s_ne
     inputs = _inputs(month_key, policy)[0]
     rows = budget_sweep(inputs, s_new, [inputs.budget * f for f in factors])
     return [r | {"budget_vnd": r["budget"] * MILLION, "factor": f} for r, f in zip(rows, factors)]
-
-
-def goal_seek_s_new(month_key: int, policy_id: str, policy_version: int, max_topup_vnd: float = 0.0,
-                    max_watch_loss: float | None = None) -> dict | None:
-    with app_db() as conn:
-        policy = _policy(conn, policy_id, policy_version)
-    return seek_s_new(_inputs(month_key, policy)[0], max_topup_vnd, max_watch_loss)
 
 
 def approved_plan(conn, month_key: int) -> dict | None:

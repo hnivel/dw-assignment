@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { App, Button, Drawer, Segmented, Select, Space } from 'antd'
+import { App, Button, Drawer, InputNumber, Segmented, Select, Space } from 'antd'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
@@ -9,6 +9,8 @@ import type { MonthOverview, TabProps } from './types'
 
 type Compare = { runs: Row[]; kpis: Row[]; rpm: Row[]; income: Row[] }
 type Reproduction = { matches: boolean; creators: number; max_diff_vnd: number }
+type SeekAnswer = { topup_vnd: number; max_rate_cut: number; floor_ratio?: number; current_floor_ratio?: number
+  budget_vnd?: number; current_budget_vnd?: number }
 
 const KPIS: [string, string, Kind][] = [
   ['budget_accuracy', 'Budget used', 'share'],
@@ -36,6 +38,12 @@ export function PayoutTab({ month, version, refresh, user }: TabProps) {
   const [creator, setCreator] = useState<Row>()
   const [explain, setExplain] = useState<Row[]>([])
   const [reproduced, setReproduced] = useState<Record<string, Reproduction>>({})
+  const seekFloor = useAction(() => undefined, message)
+  const seekFund = useAction(() => undefined, message)
+  const [topupLimit, setTopupLimit] = useState(50)
+  const [floorAnswer, setFloorAnswer] = useState<SeekAnswer | null>()
+  const [cutLimit, setCutLimit] = useState(15)
+  const [fundAnswer, setFundAnswer] = useState<SeekAnswer | null>()
 
   useEffect(() => {
     api.get<MonthOverview>(`/api/months/${month}/overview`).then(setOverview)
@@ -50,6 +58,15 @@ export function PayoutTab({ month, version, refresh, user }: TabProps) {
   const recommended = latest.find((r) => r.scenario === 'DSS_LP')
 
   useEffect(() => { setDetailRun(recommended ? String(recommended.run_id) : undefined) }, [recommended])
+  useEffect(() => { setFloorAnswer(undefined); setFundAnswer(undefined) }, [recommended?.run_id])
+
+  const askFloor = () => seekFloor.run('Answer ready', async () => {
+    setFloorAnswer(await api.post<SeekAnswer | null>(`/api/runs/${recommended?.run_id}/seek-floor`, { max_topup_vnd: topupLimit * 1e6 }))
+  })
+  const askFund = () => seekFund.run('Answer ready', async () => {
+    setFundAnswer(await api.post<SeekAnswer | null>(`/api/runs/${recommended?.run_id}/seek-fund`, { max_rate_cut: cutLimit / 100 }))
+  })
+  const effects = (a: SeekAnswer) => `Top-up ${format(a.topup_vnd, 'vndShort')} VND; largest rate cut ${format(a.max_rate_cut, 'share')}.`
   useEffect(() => {
     if (detailRun) api.get(`/api/runs/${detailRun}/creators?limit=200`).then(setCreators)
   }, [detailRun])
@@ -181,6 +198,41 @@ export function PayoutTab({ month, version, refresh, user }: TabProps) {
           </ResponsiveContainer>
         </Section>
       </div>
+
+      {recommended && recommended.solver_status === 'OPTIMAL' && (
+        <Section title="Goal seeking" sub="Start from a target and get the policy setting that reaches it, on this month's frozen data">
+          <div className="ask">
+            <div className="ask-card">
+              <h3>Highest floor within a top-up limit</h3>
+              <p className="note" style={{ marginTop: 0 }}>How high can the protected creators' floor be if Finance accepts at most this much top-up?</p>
+              <Space wrap>
+                <span>Top-up limit</span>
+                <InputNumber style={{ width: 150 }} value={topupLimit} onChange={(v) => setTopupLimit(v ?? 0)} min={0} addonAfter="M VND" />
+                <Button onClick={askFloor} loading={seekFloor.busy}>Calculate</Button>
+              </Space>
+              {floorAnswer === null && <div className="answer">No floor keeps the top-up within this limit.</div>}
+              {floorAnswer && <div className="answer">
+                <div>Highest floor: {format(floorAnswer.floor_ratio, 'share')} of the mean pay of the last three months (policy: {format(floorAnswer.current_floor_ratio, 'share')}).</div>
+                <div className="muted">{effects(floorAnswer)}</div>
+              </div>}
+            </div>
+            <div className="ask-card">
+              <h3>Budget that limits the rate cut</h3>
+              <p className="note" style={{ marginTop: 0 }}>How much budget is needed so that no category rate falls by more than this share against last month?</p>
+              <Space wrap>
+                <span>Largest rate cut</span>
+                <InputNumber style={{ width: 120 }} value={cutLimit} onChange={(v) => setCutLimit(v ?? 0)} min={0} max={100} addonAfter="%" />
+                <Button onClick={askFund} loading={seekFund.busy}>Calculate</Button>
+              </Space>
+              {fundAnswer === null && <div className="answer">Not reachable within twice the current budget.</div>}
+              {fundAnswer && <div className="answer">
+                <div>Budget needed: {format(Number(fundAnswer.budget_vnd) / 1e9, 'num')} bn VND (now {format(Number(fundAnswer.current_budget_vnd) / 1e9, 'num')} bn VND).</div>
+                <div className="muted">{effects(fundAnswer)}</div>
+              </div>}
+            </div>
+          </div>
+        </Section>
+      )}
 
       <Section title="How creator income changes" sub="Compared with last month's payout"
         extra={<Segmented value={incomeBy} onChange={(v) => setIncomeBy(v as 'tier' | 'category')}

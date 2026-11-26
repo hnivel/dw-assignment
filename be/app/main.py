@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field
 from . import etl, months, world
 from .bootstrap import create_policy
 from .db import app_db, rows, run_query, source_mysql, warehouse
-from .exposure import (PlanError, baseline_with_limit, budget_sensitivity, create_plan, goal_seek_psi, goal_seek_s_new,
-                       planned_impressions, plans, psi_status, review, what_if)
-from .payout import RunError, create_runs, pay, rerun
+from .exposure import (PlanError, baseline_with_limit, budget_sensitivity, create_plan, planned_impressions, plans,
+                       review, what_if)
+from .payout import RunError, create_runs, goal_seek_floor, goal_seek_fund, pay, rerun
 from .snapshot import approved_run_id, create_snapshot
 from .workflow import WorkflowError, change_status
 
@@ -233,6 +233,30 @@ def post_rerun(run_id: str):
         raise HTTPException(404, str(exc))
 
 
+class SeekFloorIn(BaseModel):
+    max_topup_vnd: float = Field(ge=0)
+
+
+@app.post("/api/runs/{run_id}/seek-floor")
+def post_seek_floor(run_id: str, body: SeekFloorIn):
+    try:
+        return goal_seek_floor(run_id, body.max_topup_vnd)
+    except RunError as exc:
+        raise HTTPException(404, str(exc))
+
+
+class SeekFundIn(BaseModel):
+    max_rate_cut: float = Field(ge=0, le=1)
+
+
+@app.post("/api/runs/{run_id}/seek-fund")
+def post_seek_fund(run_id: str, body: SeekFundIn):
+    try:
+        return goal_seek_fund(run_id, body.max_rate_cut)
+    except RunError as exc:
+        raise HTTPException(404, str(exc))
+
+
 @app.post("/api/runs/{run_id}/pay")
 def post_pay(run_id: str, user: dict = Depends(require_finance)):
     try:
@@ -284,7 +308,8 @@ MODELS = [
      "parameters": ["fund_vnd", "reserve_ratio (B = fund x (1 - reserve))", "floor_ratio", "min_videos",
                     "edu_multiplier (mu)", "rpm_min_vnd (r_min)", "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio",
                     "topup_tolerance (epsilon)"],
-     "outputs": ["dss_run_category_rpm", "dss_run_creator_category", "dss_run_creator_payout", "dss_kpi_result"]},
+     "outputs": ["dss_run_category_rpm", "dss_run_creator_category", "dss_run_creator_payout", "dss_kpi_result"],
+     "model_management": ["goal-seek the largest floor ratio within a top-up limit", "goal-seek the smallest budget that limits the largest rate cut"]},
     {"name": "B1 keep rates", "slide": 8, "used_in": "Pay", "decisions": [],
      "objective": "Baseline: pay every category at last month's rate q_c; pay_i = merit + a_i; the total floats.",
      "constraints": [], "inputs": ["V_c, v_ic", "a_i", "q_c"], "parameters": ["bonus_max_ratio", "cr_low_ratio",
@@ -304,8 +329,7 @@ MODELS = [
                 "protected creators' merit and pay for the forecast top-up"],
      "parameters": ["psi_t1..t3", "upper_band_t1..t3", "min_share_t1..t3", "d_min (s_new = d_min x N_NEW / T)", "fund_vnd", "reserve_ratio", "floor_ratio"],
      "outputs": ["exposure_plan", "dss_exposure_plan_segment"],
-     "model_management": ["what-if sweep over s_new and psi", "goal-seek the largest common psi within a watch-time loss limit", "per-tier psi status and price", "budget sensitivity (fund -> watch time)",
-                          "goal-seek the largest s_new without forecast top-up"]},
+     "model_management": ["what-if sweep over s_new and psi", "budget sensitivity (fund -> watch time)"]},
 ]
 
 
@@ -357,27 +381,6 @@ def post_sweep(body: SweepIn):
     return _plan_error(what_if, body.month_key, body.policy_id, body.policy_version, body.s_new_values, body.psi_values)
 
 
-class SeekPsiIn(PlanIn):
-    s_new: float = Field(ge=0, le=1)
-    max_watch_loss: float = Field(ge=0, le=1)
-
-
-@app.post("/api/exposure/seek-psi")
-def post_seek_psi(body: SeekPsiIn):
-    return _plan_error(goal_seek_psi, body.month_key, body.policy_id, body.policy_version, body.s_new,
-                       body.max_watch_loss)
-
-
-class PsiStatusIn(PlanIn):
-    s_new: float = Field(ge=0, le=1)
-    psi: dict[Literal["T1", "T2", "T3"], float]
-
-
-@app.post("/api/exposure/psi-status")
-def post_psi_status(body: PsiStatusIn):
-    return _plan_error(psi_status, body.month_key, body.policy_id, body.policy_version, body.s_new, body.psi)
-
-
 class BudgetSweepIn(PlanIn):
     s_new: float = Field(ge=0, le=1)
     factors: list[float] = Field(min_length=1, max_length=50)
@@ -386,17 +389,6 @@ class BudgetSweepIn(PlanIn):
 @app.post("/api/exposure/budget-sweep")
 def post_budget_sweep(body: BudgetSweepIn):
     return _plan_error(budget_sensitivity, body.month_key, body.policy_id, body.policy_version, body.s_new, body.factors)
-
-
-class SeekSNewIn(PlanIn):
-    max_topup_vnd: float = Field(0.0, ge=0)
-    max_watch_loss: float | None = Field(None, ge=0, le=1)
-
-
-@app.post("/api/exposure/seek-s-new")
-def post_seek_s_new(body: SeekSNewIn):
-    return _plan_error(goal_seek_s_new, body.month_key, body.policy_id, body.policy_version,
-                       body.max_topup_vnd, body.max_watch_loss)
 
 
 ANALYSES = {

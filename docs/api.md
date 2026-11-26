@@ -37,6 +37,8 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | GET | `/api/runs/{run_id}/creators` | any | Creators of a run, largest payout first |
 | GET | `/api/runs/{run_id}/creators/{creator_id}` | any | Explanation of one creator's payout |
 | POST | `/api/runs/{run_id}/rerun` | any | Recompute a run and compare with the stored result |
+| POST | `/api/runs/{run_id}/seek-floor` | any | Goal-seek the highest floor ratio within a top-up limit |
+| POST | `/api/runs/{run_id}/seek-fund` | any | Goal-seek the smallest budget that limits the largest rate cut |
 | POST | `/api/runs/{run_id}/pay` | Finance | Pay an approved run |
 | GET | `/api/runs/{run_id}/export` | any | Payout file (CSV) of an approved or paid run |
 | POST | `/api/decisions/{object_type}/{object_id}/{action}` | per action | Submit, approve or reject a run or a plan |
@@ -46,10 +48,7 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | GET | `/api/exposure/{month_key}/plans` | any | Plans of a month with their segment rows |
 | GET | `/api/exposure/{month_key}/review` | any | Plan against actual |
 | POST | `/api/exposure/sweep` | any | What-if sweep over s_new and ψ |
-| POST | `/api/exposure/seek-psi` | any | Goal-seek the largest common ψ within a watch-time loss limit |
-| POST | `/api/exposure/psi-status` | any | State and price of each tier for given ψ values |
 | POST | `/api/exposure/budget-sweep` | any | Optimal watch time for a range of budgets |
-| POST | `/api/exposure/seek-s-new` | any | Goal-seek the largest s_new for a top-up target |
 | GET | `/api/analytics` | any | List of the additional analyses |
 | GET | `/api/analytics/{name}` | any | Result of one analysis for a month |
 
@@ -196,6 +195,14 @@ Explanation of one payout (Q7), one row per category: `category_code`, `gross_qv
 
 Recomputes the run from its snapshot and policy version without saving anything. Response: `{"run_id": "RUN-202605-001", "matches": true, "creators": 2530, "max_diff_vnd": 0}`. Error 404 for an unknown run.
 
+### POST /api/runs/{run_id}/seek-floor
+
+Body: `{"max_topup_vnd": 50000000}` (≥ 0). Solves the Pay LP on the run's snapshot and policy with the floors scaled to other ratios and returns the highest floor ratio, found by bisection between 0 and 1, whose minimal top-up stays within the limit: `floor_ratio`, `current_floor_ratio`, `topup_vnd`, `max_rate_cut` and `rates`; `null` when even a floor of 0 needs more top-up. Error 404 for an unknown run.
+
+### POST /api/runs/{run_id}/seek-fund
+
+Body: `{"max_rate_cut": 0.15}` (0 to 1). Returns the smallest budget, found by bisection up to twice the run's budget, for which no category rate falls by more than the given share against last month's approved rates: `budget_vnd`, `current_budget_vnd`, `topup_vnd`, `max_rate_cut` and `rates`; `null` when twice the budget is not enough. Error 404 for an unknown run.
+
 ### POST /api/runs/{run_id}/pay (Finance)
 
 Pays an approved run: writes the payslips of the period into the Finance source table `creator_payout` (replacing earlier rows of the period) and moves the run to `PAID`. Response: `{"run_id": "...", "status": "PAID", "payslips": 2390, "period": "2026-06"}`. Errors: 403 when the user is not Finance; 404 for an unknown run; 409 when the run is not approved.
@@ -263,23 +270,9 @@ Body: the plan reference (`month_key`, `policy_id`, `policy_version`) plus `s_ne
 
 For an infeasible pair, `impressions`, `watch_time`, `forecast_topup` and `change` are `null`.
 
-### POST /api/exposure/seek-psi
-
-Body: plan reference plus `s_new` (0 to 1) and `max_watch_loss` (0 to 1). Returns the row (same shape as a sweep row, plus `psi_max`, `reference_watch_time` and `watch_loss`) of the largest ψ applied to every established tier whose plan is feasible and whose watch time is at most `max_watch_loss` below the plan without lower bands, found by bisection. Returns `null` when the plan without lower bands is infeasible.
-
-### POST /api/exposure/psi-status
-
-Body: plan reference plus `s_new` (0 to 1) and `psi`, an object with a value between 0 and 1 for `T1`, `T2` and `T3`. Response: the plan row at these values plus `reference_watch_time`, `watch_loss` and `tiers`, one object per tier with `segment`, `psi`, `state` (`free`, `binding` or `infeasible`), `change` and `price` (share of reference watch time lost by raising that tier's ψ by 0.05; `null` when that is infeasible).
-
 ### POST /api/exposure/budget-sweep
 
 Body: plan reference plus `s_new` (0 to 1) and `factors` (1 to 50 multipliers of the month's budget). Response: one plan row per factor with `factor`, `budget_vnd`, `feasible` and `watch_time`.
-
-### POST /api/exposure/seek-s-new
-
-Body: plan reference plus `max_topup_vnd` (≥ 0, default 0) and optionally `max_watch_loss` (0 to 1, relative to last month's watch time Σ w_s L_s). Returns the row of the largest s_new in steps of 0.001, up to s_new_max, whose plan is feasible under the policy's bands and share floors and meets the targets, or `null`.
-
-## 9. Analytics
 
 ### GET /api/analytics
 

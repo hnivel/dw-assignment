@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from . import months
 from .db import app_db, rows, run_query, source_mysql, warehouse
 from .snapshot import approved_run_id, reserve_carry_in
+from .modeling import PayInputs, seek_budget_for_rate_cut, seek_floor_ratio
 from .solver import CATEGORIES, largest_remainder, solve_pay
 from .workflow import WorkflowError, log_change
 
@@ -49,11 +50,8 @@ def _load(conn, ch, snapshot_id: str, policy_id: str, policy_version: int) -> di
     }
 
 
-def _solve(scenario: str, data: dict) -> dict:
-    """Every creator of the snapshot receives a_i, eligible or not, so all a_i count inside B and the file sums to B."""
-    policy, rates_prev = data["policy"], data["rates_prev"]
-    budget = data["budget"]
-    adjustment_total = sum(data["adjustments"].values())
+def _lp_views(data: dict) -> tuple[dict[str, float], dict[str, tuple[dict[str, float], float, float]]]:
+    """V_c over eligible creators, and (views per category, F_i, a_i) per protected creator."""
     views: dict[str, float] = {}
     protected: dict[str, tuple[dict[str, float], float, float]] = {}
     for r in data["inputs"]:
@@ -65,6 +63,15 @@ def _solve(scenario: str, data: dict) -> dict:
             own, _, _ = protected.setdefault(r["creator_id"], ({}, float(r["floor_vnd"]),
                                                                data["adjustments"].get(r["creator_id"], 0)))
             own[r["category_code"]] = v
+    return views, protected
+
+
+def _solve(scenario: str, data: dict) -> dict:
+    """Every creator of the snapshot receives a_i, eligible or not, so all a_i count inside B and the file sums to B."""
+    policy, rates_prev = data["policy"], data["rates_prev"]
+    budget = data["budget"]
+    adjustment_total = sum(data["adjustments"].values())
+    views, protected = _lp_views(data)
 
     if scenario == "B1_KEEP_RPM":
         return {"status": "NOT_APPLICABLE", "rates": dict(rates_prev), "topups": {}}
@@ -203,6 +210,36 @@ def rerun(run_id: str) -> dict:
     max_diff = max(diffs, default=0)
     return {"run_id": run_id, "matches": max_diff == 0 and fresh.keys() == stored.keys(), "creators": len(fresh),
             "max_diff_vnd": max_diff}
+
+
+def _pay_inputs(run_id: str) -> PayInputs:
+    with app_db() as conn:
+        run = conn.execute("SELECT * FROM payout_run WHERE run_id = %s", (run_id,)).fetchone()
+        if not run:
+            raise RunError("Unknown run")
+        data = _load(conn, warehouse(), run["snapshot_id"], run["policy_id"], run["policy_version"])
+    policy = data["policy"]
+    if float(policy["floor_ratio"]) <= 0:
+        raise RunError("The policy has no floor to adjust")
+    views, protected = _lp_views(data)
+    return PayInputs(views=views, protected=protected, adjustment_total=sum(data["adjustments"].values()),
+                     rates_prev=data["rates_prev"], budget=data["budget"], floor_ratio=float(policy["floor_ratio"]),
+                     edu_multiplier=float(policy["edu_multiplier"]), rate_min=float(policy["rpm_min_vnd"]),
+                     topup_tolerance=float(policy["topup_tolerance"]))
+
+
+def goal_seek_floor(run_id: str, max_topup_vnd: float) -> dict | None:
+    """Largest floor ratio whose top-up stays within the limit, on the run's snapshot and policy."""
+    inputs = _pay_inputs(run_id)
+    answer = seek_floor_ratio(inputs, max_topup_vnd)
+    return answer and answer | {"current_floor_ratio": inputs.floor_ratio}
+
+
+def goal_seek_fund(run_id: str, max_rate_cut: float) -> dict | None:
+    """Smallest budget for which no category rate falls by more than max_rate_cut, on the run's snapshot and policy."""
+    inputs = _pay_inputs(run_id)
+    answer = seek_budget_for_rate_cut(inputs, max_rate_cut)
+    return answer and answer | {"current_budget_vnd": inputs.budget}
 
 
 def pay(run_id: str, user_id: str) -> dict:

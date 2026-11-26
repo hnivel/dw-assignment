@@ -1,8 +1,8 @@
 """What-if sweep and goal-seeking over the plan LP (slide 10)."""
 import pytest
 
-from app.modeling import (PlanInputs, budget_sweep, common_psi, new_share_from_dose, seek_s_new, sweep,
-                          tier_status)
+from app.modeling import (PayInputs, PlanInputs, budget_sweep, max_rate_cut, new_share_from_dose,
+                          seek_budget_for_rate_cut, seek_floor_ratio, sweep)
 
 INPUTS = PlanInputs(
     last={"T1": 6.0, "T2": 3.0, "NEW": 1.0},
@@ -17,45 +17,9 @@ INPUTS = PlanInputs(
 )
 
 
-@pytest.mark.parametrize("max_loss, expected", [(0.005, 0.756), (0.01, 0.845), (0.015, 0.934)])
-def test_common_psi_matches_spec_example(max_loss, expected):
-    row = common_psi(INPUTS, s_new=0.15, max_watch_loss=max_loss)
-    assert row["reference_watch_time"] == pytest.approx(53.5)
-    assert row["psi"] == pytest.approx(expected, abs=0.001)
-    assert row["psi_max"] == pytest.approx(0.944, abs=0.001)
-    assert row["watch_loss"] <= max_loss + 1e-9
-
-
-def test_tier_status_marks_binding_tier_and_its_price():
-    status = tier_status(INPUTS, s_new=0.15, psi={"T1": 0.8, "T2": 0.8})
-    tiers = {t["segment"]: t for t in status["tiers"]}
-    assert tiers["T2"]["state"] == "binding"
-    assert tiers["T2"]["price"] == pytest.approx(0.15 / 53.5)
-    assert tiers["T1"]["state"] == "free"
-    assert tiers["T1"]["price"] == pytest.approx(0)
-
-
-def test_tier_status_flags_overlapping_bounds():
-    inputs = PlanInputs(**(INPUTS.__dict__ | {"min_share": {"T1": 0.0, "T2": 0.40}}))
-    tiers = {t["segment"]: t for t in tier_status(inputs, s_new=0.10, psi={"T1": 0.8, "T2": 0.8})["tiers"]}
-    assert tiers["T2"]["state"] == "infeasible"
-
-
 def test_budget_sweep_slope_then_flat():
     rows = budget_sweep(INPUTS, s_new=0.10, budgets=[45, 45.6, 48])
     assert [r["watch_time"] for r in rows] == pytest.approx([54.0, 54.6, 54.6])
-
-
-def test_seek_s_new_stops_at_topup_boundary():
-    row = seek_s_new(INPUTS)
-    assert row is not None
-    assert row["s_new"] == pytest.approx(0.22)
-
-
-def test_seek_s_new_with_topup_budget():
-    row = seek_s_new(INPUTS, max_topup=1.5)
-    assert row is not None
-    assert row["s_new"] == pytest.approx(0.25)
 
 
 def test_sweep_matches_slide_10_example():
@@ -87,3 +51,35 @@ def test_sweep_none_uses_policy_psi_per_tier():
 def test_new_share_from_dose_scales_with_new_creators():
     assert new_share_from_dose(d_min=500_000, new_creators=341, total_m=1664.3) == pytest.approx(0.10245, abs=1e-5)
     assert new_share_from_dose(d_min=500_000, new_creators=0, total_m=1664.3) == 0
+
+
+# Slide 8: A (Tier 1, protected, last pay 30 mVND) EDU 1.5 M and GENERAL 1.2 M views; B ENT 2.0 M; C ENT 0.4 M, EDU 0.5 M.
+PAY = PayInputs(
+    views={"ENT": 2_400_000, "EDU": 2_000_000, "GENERAL": 1_200_000},
+    protected={"A": ({"EDU": 1_500_000, "GENERAL": 1_200_000}, 27_000_000, 0)},
+    adjustment_total=0,
+    rates_prev={"ENT": 10_000, "EDU": 12_000, "GENERAL": 10_000},
+    budget=48_000_000,
+    floor_ratio=0.9,
+    edu_multiplier=1.2, rate_min=5_000, topup_tolerance=0.01,
+)
+
+
+def test_max_rate_cut_ignores_increases():
+    assert max_rate_cut({"ENT": 6_500, "EDU": 13_000}, {"ENT": 10_000, "EDU": 12_000}) == pytest.approx(0.35)
+    assert max_rate_cut({"ENT": 11_000}, {"ENT": 10_000}) == 0
+
+
+@pytest.mark.parametrize("max_topup, ratio", [(0, 0.7778), (6_000_000, 0.8111)])
+def test_seek_floor_ratio_within_topup_limit(max_topup, ratio):
+    # At B = 40 mVND, A can earn at most 23.33 mVND on views; each VND of top-up adds 1/6 VND of room.
+    row = seek_floor_ratio(PayInputs(**(PAY.__dict__ | {"budget": 40_000_000})), max_topup)
+    assert row["floor_ratio"] == pytest.approx(ratio, abs=0.002)
+    assert row["topup_vnd"] <= max_topup + 1
+
+
+def test_seek_budget_for_rate_cut_slide_8():
+    # Cutting every rate by at most 10% costs 0.9 x 60 = 54 mVND.
+    row = seek_budget_for_rate_cut(PAY, max_cut=0.10)
+    assert row["budget_vnd"] == pytest.approx(54_000_000, rel=1e-3)
+    assert row["max_rate_cut"] <= 0.10 + 1e-6
