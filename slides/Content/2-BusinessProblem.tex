@@ -32,28 +32,27 @@
     \end{tabular}
 \end{frame}
 
-%---------------------------------------------------------
-\begin{frame}{Expected goals}
-    Each goal of the decision makers is measurable, which allows it to become a constraint or an objective of a linear program.
-
-    \vspace{0.3cm}
-    \centering
-    \small
-    \begin{tabular}{@{}lp{0.3\textwidth}p{0.52\textwidth}@{}}
-        \toprule
-        \textbf{Model} & \textbf{Goal} & \textbf{Target and formulation} \\
-        \midrule
-        Pay & Spend the budget & Exactly 100\% of $B_t$; constraint $\sum_i \mathit{pay}_i = B_t$ \\
-        Pay & Keep the promise to top creators & 0 protected creators below the floor; constraint $\mathit{pay}_i \ge F_i$ \\
-        Pay & Pay for views, not cash patches & Most pay earned on views; objective $\min \sum_i u_i$ \\
-        Pay & Explain every payout & Pay = views $\times$ rate + bonus + top-up + adjustment \\
-        \midrule
-        Plan & Stay within the budget & Forecast pay $\le B_t$; forecast top-up reported \\
-        Plan & Give new creators a fair start & At least $d_{\min}$ impressions per NEW creator \\
-        Plan & Keep viewers watching & Objective $\max \sum_s w_s x_s$ (watch time) \\
-        \bottomrule
-    \end{tabular}
-\end{frame}
+% %---------------------------------------------------------
+% \begin{frame}{Expected goals}
+%     Each goal of the decision makers is measurable, which allows it to become a constraint or an objective of a linear program.
+%     \vspace{0.3cm}
+%     \centering
+%     \small
+%     \begin{tabular}{@{}lp{0.3\textwidth}p{0.52\textwidth}@{}}
+%         \toprule
+%         \textbf{Model} & \textbf{Goal} & \textbf{Target and formulation} \\
+%         \midrule
+%         Pay & Spend the budget & Exactly 100\% of $B_t$; constraint $\sum_i \mathit{pay}_i = B_t$ \\
+%         Pay & Keep the promise to top creators & 0 protected creators below the floor; constraint $\mathit{pay}_i \ge F_i$ \\
+%         Pay & Pay for views, not cash patches & Most pay earned on views; objective $\min \sum_i u_i$ \\
+%         Pay & Explain every payout & Pay = views $\times$ rate + bonus + top-up + adjustment \\
+%         \midrule
+%         Plan & Stay within the budget & Forecast pay $\le B_t$; forecast top-up reported \\
+%         Plan & Give new creators a fair start & At least $d_{\min}$ impressions per NEW creator \\
+%         Plan & Keep viewers watching & Objective $\max \sum_s w_s x_s$ (watch time) \\
+%         \bottomrule
+%     \end{tabular}
+% \end{frame}
 
 %---------------------------------------------------------
 \begin{frame}{What fairness means in this DSS}
