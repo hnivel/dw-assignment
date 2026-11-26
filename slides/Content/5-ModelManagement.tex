@@ -97,30 +97,6 @@
 \end{frame}
 
 %---------------------------------------------------------
-\begin{frame}{Goal seeking: checking each tier}
-    After the common floor is found, the panel shows for every tier its planned traffic change, its floor, its state and the watch time lost if the floor rises by 5 points.
-
-    \vspace{0.3cm}
-    \centering
-    \small
-    \begin{tabular}{@{}p{0.15\textwidth}p{0.4\textwidth}p{0.37\textwidth}@{}}
-        \toprule
-        \textbf{State} & \textbf{Meaning} & \textbf{Example (floors at 80\%)} \\
-        \midrule
-        \textcolor{green!50!black}{Free} & The floor does not hold the tier back: protection costs nothing & Tier 1: protection up to 100\% at no cost, because Tier 1 gains traffic \\
-        \addlinespace
-        \textcolor{orange}{Binding} & The floor holds the tier up: protection costs watch time & Tier 2: +5 points cost about 0.28\% of watch time \\
-        \addlinespace
-        \textcolor{red}{Not feasible} & The floor is above the tier's maximum, or no plan exists & Floors above 94.4\% \\
-        \bottomrule
-    \end{tabular}
-
-    \vspace{0.3cm}
-    \raggedright
-    The decision maker can adjust one tier, then copies the floors into the policy and saves a new version.
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}{Run life cycle and approval rules}
     \centering
     \begin{tikzpicture}[

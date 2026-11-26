@@ -1,37 +1,6 @@
 \section{Evaluation}
 
 %---------------------------------------------------------
-\begin{frame}{Results: the DSS against the two baselines}
-    \centering
-    \small
-    \begin{tabular}{@{}lc ccc ccc@{}}
-        \toprule
-        & & \multicolumn{3}{c}{\textbf{Budget used}} & \multicolumn{3}{c}{\textbf{Creators below floor}} \\
-        \cmidrule(lr){3-5} \cmidrule(l){6-8}
-        \textbf{Month} & \textbf{Gate} & \textbf{DSS} & \textbf{B2} & \textbf{B1} & \textbf{DSS} & \textbf{B2} & \textbf{B1} \\
-        \midrule
-        January & PASS & 100\% & 100\% & 98.0\% & 0 & 0 & 0 \\
-        February (Tet) & PASS & 100\% & 100\% & \alert{126.6\%} & 0 & \alert{42} & \alert{10} \\
-        March & PASS & 100\% & 100\% & 91.9\% & 0 & \alert{48} & \alert{62} \\
-        April & PASS & 100\% & 100\% & 98.1\% & 0 & \alert{79} & \alert{82} \\
-        May & PASS & 100\% & 100\% & 99.6\% & 0 & \alert{53} & \alert{54} \\
-        \bottomrule
-    \end{tabular}
-
-    \vspace{0.1cm}
-    \scriptsize B2: same cut for all rates. B1: keep last month's rates.
-
-    \vspace{0.3cm}
-    \raggedright
-    \begin{alertblock}{Finding}
-        Only the DSS spends exactly the budget with no protected creator below the floor in every month. B1 misses the budget; B2 breaks 42 to 79 floors.
-    \end{alertblock}
-
-    \vspace{0.1cm}
-    \scriptsize 2,000 creators; floor $= 0.9 \times$ mean pay of the last three months; budget 5.0 bn VND from February (reserve carried in).
-\end{frame}
-
-%---------------------------------------------------------
 \begin{frame}[t]{Open gaps found in the replayed history}
     \small
     \begin{tabular}{@{}p{0.27\textwidth}p{0.38\textwidth}p{0.28\textwidth}@{}}
