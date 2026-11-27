@@ -1,0 +1,13 @@
+\subsection{User Interface Subsystem}
+\label{sec:dialog}
+
+The user interface subsystem is the part of the DSS through which the decision makers act; Turban et al. report the view that, from the user's standpoint, the interface is the system, because it is the only part of the system that the user sees \cite{turban2005dss}. Its design follows four principles derived from the decision and its makers.
+
+\begin{enumerate}
+    \item \textbf{One page per step of the cycle.} The navigation bar on the left lists the steps in their order (01 Plan, 02 Recommender, 03 Pay with its pages Month data and Payouts, 04 Review) followed by Models, and status indicators next to the month selector show which steps of the month are done. The structure mirrors the phases of Table~\ref{tab:simon}, so that the interface guides the user through the decision rather than presenting a collection of reports.
+    \item \textbf{Actions by role.} The current user is selected in the upper right corner; buttons that the user may not use are hidden, and where an action belongs to another user the page says so (for example ``Waiting for Minh (Approver)''). The interface thus enforces the separation of duties that the database also enforces.
+    \item \textbf{Comparison and explanation before approval.} The Payouts page shows the three scenarios side by side, marks a broken rule in red (budget above 100.5\%, a protected creator below the floor), and opens the explanation of any creator's pay from views, removed and held views, bonus, rate, top-up and fraud correction. The approver can therefore question a recommendation before accepting it, which keeps the human in control of the decision \cite{turban2005dss}.
+    \item \textbf{Business vocabulary.} The pages use the terms of Table~\ref{tab:problem-terms} (``Protected creators keep at least'', ``Held back for late fraud'', ``Same cut for all'') rather than model symbols; symbols appear only on the Models page.
+\end{enumerate}
+
+The interface is a single-page web application that communicates with the subsystems through an HTTP API; Section~\ref{sec:app-ui} presents its pages with screenshots.

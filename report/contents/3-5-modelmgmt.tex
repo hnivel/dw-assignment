@@ -1,0 +1,188 @@
+\subsection{Model Management Subsystem}
+\label{sec:modelmgmt}
+
+Turban et al. describe the model management subsystem as the component that stores the models of a DSS in a model base, manages them through a model base management system (MBMS), keeps a directory of the models, and executes, integrates and commands them; unlike database management, model management has no standard system \cite{turban2005dss}. The subsystem of this project is therefore built for the decision, and this section describes it with these components.
+
+\subsubsection{Model base and model directory}
+
+The model base contains four decision models and four analysis procedures (Table~\ref{tab:model-directory}). The directory records, for every model, its decisions, objective, constraints, inputs with the queries that produce them, policy parameters and output tables; the application serves it to the Models page so that every decision maker can see what a model takes in and gives back.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|l|X|X|}
+\hline
+\textbf{Model} & \textbf{Decides} & \textbf{Inputs (from the marts)} & \textbf{Outputs} \\
+\hline
+Pay LP & $r_c$, $u_i$ & $v_{ic}$, $V_c$, $a_i$, $F_i$, $P$, $q_c$; policy & Run record; rates, per-creator pay, KPIs \\
+\hline
+B1 keep rates & nothing ($r_c = q_c$) & $v_{ic}$, $a_i$, $q_c$ & Same tables, own scenario \\
+\hline
+B2 same cut & one factor $k$ & $v_{ic}$, $a_i$, $q_c$, $B_t$ & Same tables, own scenario \\
+\hline
+Plan LP & $x_s$ & $L_s$, $w_s$, $p_s$ of the base month; $T$; $N_{\mathrm{NEW}}$; protected creators' merit and mean pay & Plan record; plan segments \\
+\hline
+What-if sweep & (analysis) & Plan LP inputs; grid of $s_{\mathrm{new}}$ and $\psi$ & Watch time, forecast top-up and feasibility per grid point; not stored \\
+\hline
+Budget sensitivity & (analysis) & Plan LP inputs; budget from 80\% to 120\% & Optimal watch time per budget; not stored \\
+\hline
+Goal seek floor & (analysis) & Pay LP inputs of a run; top-up limit & Highest floor ratio within the limit; not stored \\
+\hline
+Goal seek fund & (analysis) & Pay LP inputs of a run; largest rate cut & Smallest budget that limits the cut; not stored \\
+\hline
+\end{tabularx}
+\caption{Model base and model directory}
+\label{tab:model-directory}
+\end{table}
+
+\subsubsection{Model execution and integration}
+
+Every payout calculation reads one snapshot and one policy version, loads the inputs once, and executes the three scenarios on exactly the same data. Each scenario becomes a separate run with its own identifier, solver status, optimum $U^{*}$, $\delta$ and solve time, and its KPIs are computed by the same query for all three. Because the inputs are identical, the comparison isolates the effect of the model, which is the purpose of the baselines.
+
+The models are integrated: they function as one system, and the output of one model becomes the input of another without manual transfer. The approved plan of month $m$ sets the impressions of each segment during the month; the resulting views become the $v_{ic}$ of the Pay LP; the approved payout sets the floors $F_i$ and the pay per impression $p_s$ that the Plan LP of month $m+1$ uses.
+
+The LP works with real numbers, whereas creators are paid in whole VND; the rounding that keeps the total equal to the budget is described in Section~\ref{sec:app-models}.
+
+\subsubsection{Policies and versions}
+
+All parameters of both models live in one \textbf{policy} per month (Table~\ref{tab:policy}). A policy version is immutable: saving a change inserts the next version, and every run and plan stores the version it used, enforced by a foreign key. The decision makers therefore change parameters freely in what-if analyses, while every approved result remains traceable to the exact parameters behind it.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|X|c|l|p{0.34\textwidth}|}
+\hline
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Default} & \textbf{Used by} \\
+\hline
+Monthly fund & fund & 5,000,000,000 VND & Pay, Plan \\
+\hline
+Reserve held back & $\rho$ & 4\% & Pay, Plan (budget $= \mathit{fund}(1-\rho)$ $+$ last month's reserve) \\
+\hline
+Floor ratio & $\varphi$ & 90\% & Pay floors; Plan forecast top-up \\
+\hline
+Videos to count as active & $n_{\min}$ & 8 & Pay (protection) \\
+\hline
+Education priority & $\mu$ & 1.2 & Pay \\
+\hline
+Minimum rate & $r_{\min}$ & 5,000 VND & Pay \\
+\hline
+Largest engagement bonus; completion thresholds & $\beta_{\max}$; $CR_0$, $CR_1$ & 20\%; 30\%, 70\% & Pay (weighted views) \\
+\hline
+Top-up tolerance & $\varepsilon$ & 1\% & Pay (stage 2) \\
+\hline
+Lower and upper band per tier & $\psi_s$, $\upsilon_s$ & 0.8, 1.2 & Plan (C3) \\
+\hline
+Minimum share per tier & $\sigma_s$ & 0 & Plan (C3, inactive by default) \\
+\hline
+Impressions per new creator & $d_{\min}$ & 500,000 & Plan (C2) \\
+\hline
+\end{tabularx}
+\caption{Parameters of the versioned policy}
+\label{tab:policy}
+\end{table}
+
+\subsubsection{Run life cycle and approval rules}
+
+Payout runs and plans follow the life cycle of Figure~\ref{fig:lifecycle}. The transitions are the implementation phase of the decision under organizational control: the analyst submits, the approver approves or rejects, and Finance pays.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    st/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!8, font=\small\bfseries,
+               minimum width=2.5cm, minimum height=0.85cm},
+    ar/.style={-{Stealth[length=2.5mm]}, thick, bkblue},
+    lb/.style={font=\scriptsize, text=black!70}]
+    \node[st] (d) at (0,0) {DRAFT};
+    \node[st] (s) at (4,0) {SUBMITTED};
+    \node[st] (a) at (8,0) {APPROVED};
+    \node[st] (p) at (12,0) {PAID};
+    \node[st] (r) at (8,-1.6) {REJECTED};
+    \draw[ar] (d) -- node[lb, above=2pt] {Analyst (preparer)} (s);
+    \draw[ar] (s) -- node[lb, above=2pt] {Approver} (a);
+    \draw[ar] (a) -- node[lb, above=2pt] {Finance} (p);
+    \draw[ar] (s) |- node[lb, pos=0.75, above] {Approver} (r);
+\end{tikzpicture}
+\caption{Life cycle of a payout run; plans follow the same states without PAID}
+\label{fig:lifecycle}
+\end{figure}
+
+An approval is accepted only if four conditions hold: the approver did not prepare the item; the result is feasible; for a payout run, its snapshot passed the quality gate; and no other run (or plan) of the same month is already approved. The first condition implements the separation of duties of Section~\ref{sec:problem-makers}; the third makes data quality a precondition of the decision; the fourth guarantees that the organization acts on exactly one decision per month. Every transition is appended to a decision log with the user, the time and an optional comment.
+
+\subsubsection{What-if and sensitivity analysis}
+
+What-if analysis asks what happens to the solution when an input variable, an assumption or a parameter value changes, and sensitivity analysis assesses the impact of such changes on the proposed solution \cite{turban2005dss,bradley1977applied}. Because one Plan LP solve takes a few milliseconds, the application solves the model over whole ranges of a parameter and draws the result as a curve:
+
+\begin{itemize}
+    \item \textbf{Watch time against the minimum share of new creators}, for $s_{\mathrm{new}}$ from 0\% to 50\% in steps of 2\%: the flat part of the curve is where the minimum does not bind; beyond $s_{\mathrm{new}}^{\max}$ no plan exists.
+    \item \textbf{Watch time against the budget}, for 80\% to 120\% of the budget; Figure~\ref{fig:budget-sensitivity} shows the same analysis on the worked example, over the range where the curve changes.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+    \begin{axis}[
+        width=0.62\linewidth, height=5.2cm,
+        xlabel={Distributable budget $B$ (million VND)},
+        ylabel={Optimal watch time (M s)},
+        xmin=41, xmax=48, ymin=48.5, ymax=55.5,
+        grid=major, grid style={gray!20},
+        tick label style={font=\scriptsize}, label style={font=\small},
+    ]
+        \addplot[thick, color=bkblue, mark=*] coordinates {(42.0,49.2) (43.2,51.6) (43.8,52.5) (44.4,53.4) (45.6,54.6) (48,54.6)};
+        \draw[dashed, red] (axis cs:42.0,48.5) -- (axis cs:42.0,55.5);
+        \node[font=\scriptsize, red, rotate=90] at (axis cs:41.5,52.0) {infeasible};
+        \addplot[only marks, mark=square*, color=red] coordinates {(45,54.0)};
+        \node[font=\scriptsize, anchor=north west] at (axis cs:45,54.0) {current};
+    \end{axis}
+\end{tikzpicture}
+\caption{Budget sensitivity of the Plan LP on the worked example ($s_{\mathrm{new}} = 10\%$); each point is one solve}
+\label{fig:budget-sensitivity}
+\end{figure}
+
+On the worked example of Section~\ref{sec:plan-example}, the slope of the curve is the \textbf{shadow price} of the budget constraint \cite{bradley1977applied}: it falls from 2 to 1 million seconds of watch time per additional million VND as the budget rises. Above 45.6 million VND the curve is flat, because Tier 1 has reached its upper band and Tier 2 its lower band, so a larger budget yields no additional watch time; below 42.0 million VND no plan is feasible. This information helps the approver judge whether a request for a larger fund would change the plan at all.
+
+\subsubsection{Goal seeking}
+
+Goal seeking reverses the question: it starts from a desired level of an output and determines the input values that produce it \cite{turban2005dss,microsoft_whatif}. It is offered on the Pay side, where the trade-off between budget, floors and rates is costly and changes every month. Both questions solve the Pay LP repeatedly on the frozen inputs of a run and search by bisection, which is valid because each output moves in one direction with the searched input:
+
+\begin{itemize}
+    \item \textbf{Highest floor within a top-up limit:} the floors are scaled to a candidate ratio, and the answer is the highest ratio whose minimal top-up $U^{*}$ stays within the limit; a lower floor never needs more top-up.
+    \item \textbf{Budget that limits the rate cut:} the answer is the smallest budget, up to twice the current one, for which no category rate falls by more than a given share against last month; a larger budget lets the rates stay closer to last month.
+\end{itemize}
+
+Section~\ref{sec:eval-quality} reports both answers for February 2026, the month of the Tết surge. The answers are information for the decision, not automatic changes: to use them, the analyst saves a new policy version and calculates again.
+
+\subsubsection{Reproduction of a run}
+
+Any stored run can be solved again from its snapshot and policy version without saving anything; the application compares the pay of every creator with the stored result and reports whether the run is reproduced exactly. Reproduction is possible because the three determinants of a result are all frozen: the inputs (snapshot), the parameters (policy version) and the code, which follows common rules for reproducible computation \cite{sandve2013ten}.
+
+\subsubsection{Relation to the capabilities of an MBMS}
+
+Table~\ref{tab:mbms} relates the subsystem to the capabilities that Turban et al. expect from an MBMS \cite{turban2005dss}.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|}
+\hline
+\textbf{Capability} & \textbf{Realization in the system} \\
+\hline
+Control & Models run only on frozen snapshots and immutable policy versions; roles restrict who may calculate, approve and pay. \\
+\hline
+Flexibility & Every parameter is a policy field; what-if curves and goal seeking change parameters without changing the model. \\
+\hline
+Feedback & Solver status, infeasibility reasons ($s_{\mathrm{new}}^{\max}$, floors above budget), KPIs with broken rules marked in red. \\
+\hline
+Interface & The model directory on the Models page; one page per step of the cycle. \\
+\hline
+Redundancy reduction & One input query feeds all three scenarios; the KPIs are computed by one query for all runs. \\
+\hline
+Increased consistency & All models of a month read the same marts; results are stored in the same tables under the run identifier. \\
+\hline
+\end{tabularx}
+\caption{The model management subsystem against the capabilities of an MBMS}
+\label{tab:mbms}
+\end{table}

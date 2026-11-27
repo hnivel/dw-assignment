@@ -1,0 +1,210 @@
+\documentclass[a4paper, 12pt]{article}
+\usepackage{a4wide,amssymb,epsfig,latexsym,multicol,array,hhline,fancyhdr}
+\usepackage{enumitem}
+\usepackage[utf8]{inputenc}
+\usepackage{vntex}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{lastpage}
+\usepackage{color}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{ragged2e}
+\usepackage{tabularx, caption}
+\usepackage{multirow}
+\usepackage{rotating}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{tikz}
+\usepackage{listings}
+\usepackage{url}
+\usepackage{xurl}
+\usepackage{float}
+\usepackage{longtable}
+\usepackage[most]{tcolorbox}
+\geometry{top=2cm, bottom=3cm, left=2cm, right=2cm}
+\definecolor{dkgreen}{rgb}{0,0.6,0}
+\definecolor{gray}{rgb}{0.5,0.5,0.5}
+\definecolor{mauve}{rgb}{0.58,0,0.82}
+\definecolor{bkblue}{HTML}{1F4E79}
+
+\setlist[itemize]{leftmargin=*}
+\setlist[enumerate]{leftmargin=*}
+
+\lstdefinelanguage{SQL}{
+    morekeywords={
+        SELECT, FROM, WHERE, AND, OR, INSERT, INTO, VALUES,
+        UPDATE, DELETE, JOIN, INNER, LEFT, RIGHT, ON, CREATE,
+        TABLE, PRIMARY, KEY, FOREIGN, ALTER, ADD, CONSTRAINT, UNIQUE, CHECK, IN, IS, NULL, NOT,
+        LIKE, BETWEEN, REFERENCES, ORDER, BY, AS, GROUP, HAVING, DROP, IF, EXISTS, REPLACE,
+        PARTITION, ENGINE, FINAL, ASOF, USING, WITH, CASE, WHEN, THEN, ELSE, END, EXCHANGE, TABLES,
+        INDEX, DISTINCT, UNION, ALL, OVER, LIMIT
+    },
+    sensitive=false,
+    morecomment=[l]{--},
+    morecomment=[s]{/*}{*/},
+    morestring=[b]',
+}
+
+\lstset{
+    language=SQL,
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{gray},
+    stringstyle=\color{red},
+    frame=single,
+    columns=fullflexible,
+    showstringspaces=false,
+    breaklines=true,
+    numbers=none,
+    captionpos=b
+}
+
+\usetikzlibrary{arrows,backgrounds,arrows.meta,shapes.geometric,positioning,fit,calc}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{indentfirst}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\hypersetup{urlcolor=blue,linkcolor=black,citecolor=black,colorlinks=true}
+\setlength{\headheight}{35pt}
+\pagestyle{fancy}
+\fancyhead{}
+\fancyhead[L]{{
+ \begin{tabular}{ll}
+    \begin{picture}(10,15)(0,0)
+    \put(0,-6){\includegraphics[width=8mm, height=8mm]{hcmut.png}}
+   \end{picture}&
+    \begingroup
+    \setlength{\tabcolsep}{4pt}
+	\begin{tabular}{l}
+		\small \textbf{Ho Chi Minh City University of Technology}\\
+	\end{tabular}
+    \endgroup
+ \end{tabular}
+}}
+\fancyhead[R]{
+	\begin{tabular}{l}
+		\tiny \bf \\
+		\tiny \bf
+	\end{tabular}  }
+\fancyfoot{}
+\fancyfoot[L]{\scriptsize \textbf{Data Warehouses and Decision Support Systems (CO4031) Report}}
+\fancyfoot[R]{\scriptsize Page {\thepage}/\pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.3pt}
+\renewcommand{\footrulewidth}{0.3pt}
+
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\usepackage[vietnamese, english]{babel}
+\graphicspath{{figures/}}
+
+% Team notes: \teamtodo{Owner}{What is missing or must be fixed}.
+% Set \showteamtodofalse before submission.
+\newif\ifshowteamtodo
+\showteamtodotrue
+\newcommand{\teamtodo}[2]{\ifshowteamtodo\par\smallskip\noindent
+  \fcolorbox{red}{red!6}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+  \small\textbf{\textcolor{red}{TODO (#1):}} #2}}\par\smallskip\fi}
+
+% A short statement of the course concept that a design choice applies.
+\newtcolorbox{theorybox}[1]{colback=bkblue!4, colframe=bkblue!70, boxrule=0.5pt, arc=1pt,
+  title={Theory: #1}, fonttitle=\bfseries\small, fontupper=\small, breakable,
+  left=4pt, right=4pt, top=3pt, bottom=3pt}
+
+\usepackage[numbers,sort&compress]{natbib}
+\bibliographystyle{IEEEtran}
+
+\begin{document}
+\renewcommand{\refname}{References}
+\renewcommand{\contentsname}{Table of Contents}
+\renewcommand{\listfigurename}{List of Figures}
+\renewcommand{\listtablename}{List of Tables}
+\renewcommand{\lstlistingname}{Listing}
+
+\begin{titlepage}
+\begin{tikzpicture}[remember picture,overlay,inner sep=0,outer sep=0]
+     \draw[blue!70!black,line width=4pt] ([xshift=-1.5cm,yshift=-2cm]current page.north east) coordinate (A)--([xshift=1.5cm,yshift=-2cm]current page.north west) coordinate(B)--([xshift=1.5cm,yshift=2cm]current page.south west) coordinate (C)--([xshift=-1.5cm,yshift=2cm]current page.south east) coordinate(D)--cycle;
+
+     \draw ([yshift=0.5cm,xshift=-0.5cm]A)-- ([yshift=0.5cm,xshift=0.5cm]B)--
+     ([yshift=-0.5cm,xshift=0.5cm]B) --([yshift=-0.5cm,xshift=-0.5cm]B)--([yshift=0.5cm,xshift=-0.5cm]C)--([yshift=0.5cm,xshift=0.5cm]C)--([yshift=-0.5cm,xshift=0.5cm]C)-- ([yshift=-0.5cm,xshift=-0.5cm]D)--([yshift=0.5cm,xshift=-0.5cm]D)--([yshift=0.5cm,xshift=0.5cm]D)--([yshift=-0.5cm,xshift=0.5cm]A)--([yshift=-0.5cm,xshift=-0.5cm]A)--([yshift=0.5cm,xshift=-0.5cm]A);
+
+     \draw ([yshift=-0.3cm,xshift=0.3cm]A)-- ([yshift=-0.3cm,xshift=-0.3cm]B)--
+     ([yshift=0.3cm,xshift=-0.3cm]B) --([yshift=0.3cm,xshift=0.3cm]B)--([yshift=-0.3cm,xshift=0.3cm]C)--([yshift=-0.3cm,xshift=-0.3cm]C)--([yshift=0.3cm,xshift=-0.3cm]C)-- ([yshift=0.3cm,xshift=0.3cm]D)--([yshift=-0.3cm,xshift=0.3cm]D)--([yshift=-0.3cm,xshift=-0.3cm]D)--([yshift=0.3cm,xshift=-0.3cm]A)--([yshift=0.3cm,xshift=0.3cm]A)--([yshift=-0.3cm,xshift=0.3cm]A);
+   \end{tikzpicture}
+   \vspace{0.25cm}
+\begin{center}
+\textbf{VIETNAM NATIONAL UNIVERSITY}\\
+\vspace{0.05cm}
+\textbf{HO CHI MINH CITY UNIVERSITY OF TECHNOLOGY}\\
+\vspace{0.05cm}
+\textbf{FACULTY OF COMPUTER SCIENCE AND ENGINEERING} \\
+\end{center}
+\vspace{0.55cm}
+\begin{figure}[h!]
+\begin{center}
+\includegraphics[scale=0.5]{hcmut.png}
+\end{center}
+\end{figure}
+\vspace{0.55cm}
+\begin{center}
+{\Large\textbf{Data Warehouses and Decision Support Systems (CO4031)}}\\[0.35cm]
+\rule{0.85\textwidth}{0.6pt}\\[0.6cm]
+\makebox[0.85\textwidth][l]{\Large\textbf{Final Report}}\\[0.35cm]
+{\Large\textbf{\textit{Creator Resource Allocation}}}\\[0.15cm]
+{\Large\textbf{\textit{Decision Support System}}}\\[0.45cm]
+\rule{0.85\textwidth}{0.6pt}
+\end{center}
+
+\vspace{1cm}
+\begin{center}
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{l l r}
+\textbf{Advisor:} & \multicolumn{2}{l}{Assoc. Prof. Dr. Võ Thị Ngọc Châu} \\[0.25cm]
+\textbf{Team:} & \multicolumn{2}{l}{Team 2} \\[0.25cm]
+\textbf{Students:} & Nguyễn Thái Học & 2311100 \\
+ & Lê Phan Khải Vinh & 2313914 \\
+\end{tabular}
+\end{center}
+ \vspace{1.2cm}
+\begin{center}
+\textbf{HO CHI MINH CITY, DECEMBER 2026}
+\end{center}
+\end{titlepage}
+\pagebreak
+\tableofcontents
+\pagebreak
+\listoffigures
+\listoftables
+\addcontentsline{toc}{section}{\listfigurename}
+\addcontentsline{toc}{section}{\listtablename}
+\pagebreak
+
+\input{contents/members}
+
+\newpage
+\input{contents/1-introduction}
+
+\newpage
+\input{contents/2-business-problem}
+
+\newpage
+\input{contents/3-proposed-solution}
+
+\newpage
+\input{contents/4-application-development}
+
+\newpage
+\input{contents/5-evaluation}
+
+\newpage
+\input{contents/6-conclusion}
+
+\newpage
+\addcontentsline{toc}{section}{References}
+\bibliography{refs}
+
+\newpage
+\input{contents/appendix}
+
+\end{document}

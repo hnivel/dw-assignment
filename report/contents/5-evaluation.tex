@@ -1,0 +1,358 @@
+\section{Evaluation}
+\label{sec:eval}
+
+This section evaluates the system against the business problem of Section~\ref{sec:problem}. It first states the evaluation criteria and the reason for using a simulated history, then reports the verification of the models and the data pipeline by automated tests, the quality of the payout and traffic decisions over five replayed months, the results of the data-quality gate, reproducibility and performance. It closes with an assessment against the characteristics of a decision support system, the known limitations, and a comparison with related work.
+
+\subsection{Evaluation Approach}
+\label{sec:eval-approach}
+
+Systems evaluation checks whether a delivered system operates properly and whether its costs and benefits are within expectations \cite{stair2010principles}. For a DSS, Sojda distinguishes two questions that require different evidence \cite{sojda2007empirical}: whether the system is internally complete, coherent and logical (verification), and whether it is realistic and useful to the decision maker (validation). The evaluation therefore uses six criteria, summarized in Table~\ref{tab:eval-criteria}.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|}
+\hline
+\textbf{Criterion} & \textbf{Question} & \textbf{Evidence} \\
+\hline
+Verification & Do the linear programs, the ETL and the snapshot queries compute what the design specifies? & Automated tests that reproduce every worked example of the design (Section~\ref{sec:eval-tests}) \\
+\hline
+Decision quality & Does the DSS decide better than a manager without it? & Key performance indicators of the Pay LP run against the two baselines on the same frozen data (Section~\ref{sec:eval-quality}) \\
+\hline
+Plan accuracy & How close is the traffic plan's forecast to the month that followed? & Plan against actual, forecast against actual top-up (Section~\ref{sec:eval-plan}) \\
+\hline
+Data quality & Are the model inputs complete and consistent? & The six checks of the quality gate for every month (Section~\ref{sec:eval-data}) \\
+\hline
+Reproducibility & Can a past decision be recomputed and audited? & Rerun of a stored run, idempotent ETL, decision log (Section~\ref{sec:eval-repro}) \\
+\hline
+Fit to the DSS concept & Does the system have the characteristics expected of a DSS? & Assessment against the characteristics of a DSS listed by Turban et al. \cite{turban2005dss} (Section~\ref{sec:eval-dss}) \\
+\hline
+\end{tabularx}
+\caption{Evaluation criteria and the evidence used for each}
+\label{tab:eval-criteria}
+\end{table}
+
+\paragraph{Why a simulated history.} No short-video platform publishes its creator-level traffic, audit and payout data, so the evaluation runs on the five months that the world simulator of Section~\ref{sec:app-sim} writes, January to May 2026, including the defects of real sources and a Tết surge in February. The results therefore show that the system behaves correctly and that the models outperform the baselines on data with realistic structure and seasonality, but not that the parameters of the simulator match a particular real platform; they should be read as evidence about the mechanism, not as forecasts for a real fund.
+
+\subsection{Verification by Automated Tests}
+\label{sec:eval-tests}
+
+The backend contains 63 test functions in eight files (Table~\ref{tab:eval-tests}). Unit tests run on the host; integration tests run in a container on the Compose network against real ClickHouse, PostgreSQL and MySQL instances, so the SQL of the ETL and of the marts is executed exactly as in production.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|c|X|}
+\hline
+\textbf{File} & \textbf{Tests} & \textbf{What it verifies} \\
+\hline
+\texttt{test\_solver.py} & 12 & Pay LP and Plan LP on the worked examples, baselines, audit adjustment inside the budget, infeasible budgets, minimum-share constraint, largest-remainder rounding \\
+\hline
+\texttt{test\_modeling.py} & 8 & What-if sweeps, budget sensitivity, derivation of the NEW share, both goal-seeking questions \\
+\hline
+\texttt{test\_etl.py} & 10 & Standardization of one play through the layers, duplicates, views by tier, SCD Type 2 versions, rejected rows retried, Finance month swapped as one piece, layer reconciliation, idempotent rerun \\
+\hline
+\texttt{test\_warehouse\_checks.py} & 20 & Marts as known at $\tau$ (net, held, released and blocked views), tier at month start, audit adjustment, snapshot freezing, KPIs, plan inputs, quality gate, partitioning, personal data isolation \\
+\hline
+\texttt{test\_world.py} & 4 & Simulator determinism, loading of a simulated month, response to a plan, Tết surge \\
+\hline
+\texttt{test\_sources.py} & 4 & The fixture attaches all six sources; four are read through ClickHouse \\
+\hline
+\texttt{test\_sql\_in\_sync.py} & 1 & The backend queries are identical to the queries specified in the schema document \\
+\hline
+\texttt{test\_api\_flow.py} & 4 & The monthly cycle through the HTTP API, including roles, approval rules and model management \\
+\hline
+\end{tabularx}
+\caption{Automated tests of the backend}
+\label{tab:eval-tests}
+\end{table}
+
+The most important tests reproduce the worked examples of the design exactly, so that every number shown in Sections~\ref{sec:pay-lp} to~\ref{sec:gate} is backed by an executable check. They reproduce the rates, the top-up and the largest rate change of the Pay LP example and the columns of both baselines (Section~\ref{sec:pay-example}); every row of the Plan LP example, including the infeasibility above $s_{\mathrm{new}}^{\max} = 28\%$ (Section~\ref{sec:plan-example}), and both goal-seeking questions; the three versions of creator CR000123 and the absence of protection after a promotion during the month (Section~\ref{sec:scd}); and the $-5{,}808$ VND adjustment, its independence from later view corrections, its freezing in the snapshot, and the 900 views held at one payout and released at the next (Section~\ref{sec:audit}). Further tests re-send a Finance month with one creator removed and check the partition swap, retry a rejected row when its video arrives, and run a batch twice to confirm that the second run changes nothing.
+
+Because the expected values of these tests were derived by hand from the worked examples, the tests verify the implementation against the design rather than against itself. The tests do not, however, verify that the design captures the business correctly; that question is addressed by the replayed history below.
+
+\subsection{Decision Quality on the Replayed History}
+\label{sec:eval-quality}
+
+Every month, the three payout scenarios run on the same frozen snapshot with the same policy version, so their differences are caused only by the decision rule. Table~\ref{tab:eval-kpi} reports the key performance indicators stored by the system (Section~\ref{sec:modelmgmt}) for January to May 2026.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|l|l|X|X|X|X|X|}
+\hline
+\textbf{Month} & \textbf{Scenario} & \textbf{Budget used} & \textbf{Protected below floor} & \textbf{Paid on views} & \textbf{Largest rate change} & \textbf{EDU / GEN rate} \\
+\hline
+\multirow{3}{*}{\begin{tabular}[c]{@{}l@{}}Jan\\(0 prot.)\end{tabular}} & B1 keep rates & 98.03\% & 0 & 100.0\% & 0.0\% & 1.00 \\
+\cline{2-7}
+ & B2 same cut for all & 100.00\% & 0 & 100.0\% & 2.0\% & 1.00 \\
+\cline{2-7}
+ & Pay LP & 100.00\% & 0 & 100.0\% & 9.1\% & 1.20 \\
+\hline
+\multirow{3}{*}{\begin{tabular}[c]{@{}l@{}}Feb\\(131 prot.)\end{tabular}} & B1 keep rates & 126.58\% & 10 & 100.0\% & 0.0\% & 1.20 \\
+\cline{2-7}
+ & B2 same cut for all & 100.00\% & 42 & 100.0\% & 21.0\% & 1.20 \\
+\cline{2-7}
+ & Pay LP & 100.00\% & 0 & 97.2\% & 28.2\% & 1.53 \\
+\hline
+\multirow{3}{*}{\begin{tabular}[c]{@{}l@{}}Mar\\(134 prot.)\end{tabular}} & B1 keep rates & 91.86\% & 62 & 100.0\% & 0.0\% & 1.53 \\
+\cline{2-7}
+ & B2 same cut for all & 100.00\% & 48 & 100.0\% & 8.9\% & 1.53 \\
+\cline{2-7}
+ & Pay LP & 100.00\% & 0 & 98.2\% & 17.2\% & 1.20 \\
+\hline
+\multirow{3}{*}{\begin{tabular}[c]{@{}l@{}}Apr\\(137 prot.)\end{tabular}} & B1 keep rates & 98.11\% & 82 & 100.0\% & 0.0\% & 1.20 \\
+\cline{2-7}
+ & B2 same cut for all & 100.00\% & 79 & 100.0\% & 1.9\% & 1.20 \\
+\cline{2-7}
+ & Pay LP & 100.00\% & 0 & 92.1\% & 14.9\% & 1.42 \\
+\hline
+\multirow{3}{*}{\begin{tabular}[c]{@{}l@{}}May\\(137 prot.)\end{tabular}} & B1 keep rates & 99.56\% & 54 & 100.0\% & 0.0\% & 1.42 \\
+\cline{2-7}
+ & B2 same cut for all & 100.00\% & 53 & 100.0\% & 0.4\% & 1.42 \\
+\cline{2-7}
+ & Pay LP & 100.00\% & 0 & 96.7\% & 7.9\% & 1.28 \\
+\hline
+\end{tabularx}
+\caption{Key performance indicators of the three payout scenarios, January to May 2026 (``prot.'': number of protected creators)}
+\label{tab:eval-kpi}
+\end{table}
+
+Three observations follow from the table.
+
+\begin{enumerate}
+    \item \textbf{Only the Pay LP meets both hard goals in every month.} The Pay LP spends exactly 100.00\% of the budget and leaves no protected creator below the floor. B2 same cut for all also spends the budget exactly, because its single factor is chosen for that purpose, but it breaks between 42 and 79 floors per month, because a uniform cut ignores which creators are protected. B1 keep rates never spends the budget exactly: it overspends by 26.58\% in the Tết month and underspends by up to 8.14\% in March, and it breaks floors in every month with protected creators (10 in February and between 54 and 82 from March onwards), because last month's rates do not adapt to the views of protected creators.
+    \item \textbf{The price of the floors is a larger rate change and a small top-up.} The Pay LP changes some category rates more than B2 does (28.2\% against 21.0\% in February), because the second stage keeps rates as close to last month as possible only among the solutions with minimal top-up. Its share of pay earned on views stays between 92.1\% and 100\%; the remaining top-up amounts to about 141 million VND in February, 91 million in March, 393 million in April and 165 million in May, on a budget of 5.0 billion VND.
+    \item \textbf{The Education priority is enforced only by the Pay LP.} The ratio of the Education rate to the General rate is at least $\mu = 1.2$ in every Pay LP run. The baselines inherit last month's ratio: in January, when the reference rates of the first month are equal for all categories, both baselines pay Education at the same rate as General (ratio 1.00), which violates the policy.
+\end{enumerate}
+
+January has no protected creators, because no creator was paid in December, so no floor can be broken in that month; the comparison of floors is meaningful from February onwards. Figure~\ref{fig:eval-floors} shows the number of protected creators below their floor per scenario.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar, bar width=9pt, width=0.8\textwidth, height=5.2cm,
+    symbolic x coords={Feb, Mar, Apr, May}, xtick=data,
+    ylabel={Protected creators below floor}, ymin=0, ymax=95,
+    legend style={at={(0.5,1.03)}, anchor=south, legend columns=3, font=\small},
+    nodes near coords, every node near coord/.append style={font=\scriptsize},
+    tick label style={font=\small}, label style={font=\small},
+    enlarge x limits=0.18]
+\addplot[fill=red!45] coordinates {(Feb,10) (Mar,62) (Apr,82) (May,54)};
+\addplot[fill=gray!60] coordinates {(Feb,42) (Mar,48) (Apr,79) (May,53)};
+\addplot[fill=bkblue] coordinates {(Feb,0) (Mar,0) (Apr,0) (May,0)};
+\legend{B1 keep rates, B2 same cut for all, Pay LP}
+\end{axis}
+\end{tikzpicture}
+\caption{Protected creators paid below their floor, February to May 2026}
+\label{fig:eval-floors}
+\end{figure}
+
+\paragraph{The Tết month in detail.} Entertainment views surge between 10 and 25 February. Keeping January's rates would pay 126.58\% of the 5.0 billion VND budget; cutting every rate by the same factor leaves 42 of the 131 protected creators below their floor. The Pay LP pays exactly the budget with no creator below the floor by cutting unevenly: Entertainment from 9,588 to 6,883 VND per 1,000 views and General from 9,091 to 6,526 (both $-28.2\%$, the largest change of the month), Music from 10,909 to 8,369 and Technology from 10,909 to 8,876, while Education stays close to January (9,972 against 10,909 VND, above 1.2 times the General rate). The largest cuts fall on Entertainment, whose views surged most, and on General; the rates of Education, Technology and Music fall less, and the floors of the protected creators are kept. The top-up of about 141 million VND (2.8\% of pay) is the cash that no feasible set of rates could avoid within the rate constraints. Figure~\ref{fig:ui-payouts-compare} shows the same comparison as presented to the approver.
+
+\paragraph{Goal seeking in the Tết month.} The two backward questions quantify the trade-off for the decision makers. Keeping the top-up within 50 million VND requires lowering the floor from 90\% to 80.2\% of the mean pay of the last three months, at which the largest rate cut rises to 29.5\%. Conversely, limiting every rate cut to 15\% requires a budget of about 5.79 billion VND instead of 5.0 billion, with a top-up of 42.3 million VND (Figure~\ref{fig:ui-goal-seeking}). Neither answer is applied automatically: the decision makers decide whether a lower floor or a larger fund is acceptable, which is the division of labour between model and manager that a DSS intends.
+
+\subsection{Plan Results and Forecast Accuracy}
+\label{sec:eval-plan}
+
+Table~\ref{tab:eval-plans} lists the traffic plans of the replayed months. January has no plan because no previous month provides the inputs $L_s$, $w_s$ and $p_s$.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|>{\raggedleft\arraybackslash}X|r|r|l|>{\raggedleft\arraybackslash}X|}
+\hline
+\textbf{Month} & \textbf{$T$ (million impressions)} & \textbf{$s_{\mathrm{new}}$} & \textbf{$s_{\mathrm{new}}^{\max}$} & \textbf{Solver status} & \textbf{Top-up, forecast / actual (million VND)} \\
+\hline
+Feb & 1,621.0 & 8.7\% & 44.8\% & Infeasible & no plan / 141 \\
+\hline
+Mar & 1,461.5 & 9.4\% & 19.1\% & Optimal, approved & 97.1 / 91 \\
+\hline
+Apr & 1,551.3 & 9.3\% & 31.8\% & Optimal, approved & 222.0 / 393 \\
+\hline
+May & 1,591.9 & 10.3\% & 31.7\% & Optimal, approved & 124.1 / 165 \\
+\hline
+\end{tabularx}
+\caption{Traffic plans of the replayed months}
+\label{tab:eval-plans}
+\end{table}
+
+\paragraph{The infeasible February plan.} The capacity forecast for February is 1,621.0 million impressions, about 30\% above January's 1,245.1 million, because of the Tết surge. The budget constraint C4 prices these impressions at January's pay per impression. Even with every established tier at its lower band and all remaining traffic given to new creators, the cheapest segment, the forecast pay exceeds the budget unless $\psi$ is lowered to about 0.73. With the default $\psi = 0.8$ no plan exists, so the plan remains a draft and February runs on organic traffic. This is the model working as specified rather than a defect: the Plan LP correctly reports that last month's rates cannot pay for 30\% more traffic. It does reveal a modelling gap, discussed in Section~\ref{sec:eval-limits}: the Pay LP will lower the rates after a surge, but the Plan LP cannot anticipate that cut.
+
+\paragraph{Forecast accuracy.} The Review page compares each plan with the month that followed. For May 2026 (Table~\ref{tab:eval-review}), the forecast pay of all segments was 4.92 billion VND against 4.84 billion VND earned on views, an error of $-1.7\%$; the segment errors range from $-4.1\%$ (Tier 1) to $+7.8\%$ (new creators). The delivered impressions equal the planned impressions because the simulator, which simulates the recommender, applies the approved plan exactly; on a real platform a delivery gap would appear as well.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|X|X|X|}
+\hline
+\textbf{Segment} & \textbf{Planned (million)} & \textbf{Delivered (million)} & \textbf{Forecast pay (VND)} & \textbf{Actual pay (VND)} & \textbf{Error} \\
+\hline
+New creators & 164.5 & 164.5 & 213,832,234 & 230,521,855 & +7.8\% \\
+\hline
+Tier 1 & 684.6 & 684.6 & 2,677,511,053 & 2,567,889,231 & $-4.1\%$ \\
+\hline
+Tier 2 & 534.6 & 534.6 & 1,564,134,478 & 1,548,200,118 & $-1.0\%$ \\
+\hline
+Tier 3 & 208.1 & 208.1 & 466,847,421 & 493,993,354 & +5.8\% \\
+\hline
+\end{tabularx}
+\caption{Plan against actual for May 2026}
+\label{tab:eval-review}
+\end{table}
+
+The forecast top-up is less accurate than the forecast pay: 97.1 million VND against about 91 million in March, but 222.0 million against 393 million in April and 124.1 million against 165 million in May. Two assumptions of the forecast explain the gap. First, it assumes that a segment's views scale proportionally with its impressions, whereas the simulated audience saturates (views grow with the traffic multiplier raised to an exponent between 0.6 and 0.9); a segment that gains traffic therefore earns less than forecast, and a segment that loses traffic loses less. Second, it uses last month's rates, whereas the Pay LP sets new rates after the month. In April the plan moved Tier 1 traffic, and the protected creators' merit fell further below their floors than the proportional forecast predicted, so the Pay LP needed more top-up. The forecast top-up therefore tends to underestimate the top-up when a plan moves traffic far from last month, which is the case in which the approver most needs it.
+
+\subsection{Data Quality Results}
+\label{sec:eval-data}
+
+Table~\ref{tab:eval-gate} lists the measured value of each check of the quality gate (Section~\ref{sec:gate}) for every frozen month. Every month passes: no check with severity FAIL exceeds its limit.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|X|c|c|c|c|c|c|c|}
+\hline
+\textbf{Check} & \textbf{Limit} & \textbf{Severity} & \textbf{Jan} & \textbf{Feb} & \textbf{Mar} & \textbf{Apr} & \textbf{May} \\
+\hline
+Events without a known creator & 0 & WARN & 6 & 6 & 6 & 6 & 11 \\
+\hline
+View counts consistent between layers & 0 & FAIL & 0 & 0 & 0 & 0 & 0 \\
+\hline
+Unmapped categories & 2\% & FAIL & 0.37\% & 0.46\% & 0.50\% & 0.46\% & 0.48\% \\
+\hline
+Reasonable budget & 0 & FAIL & 0 & 0 & 0 & 0 & 0 \\
+\hline
+Pending-audit share & 10\% & WARN & 1.98\% & 2.09\% & 1.86\% & 2.09\% & 1.73\% \\
+\hline
+Duplicate run identifiers & 0 & FAIL & 0 & 0 & 0 & 0 & 0 \\
+\hline
+\end{tabularx}
+\caption{Quality gate results per month}
+\label{tab:eval-gate}
+\end{table}
+
+The only check that does not pass is the warning on events without a known creator. Its cause is structural rather than accidental: the simulator writes three videos on the last day of every month whose catalog rows arrive after the cut-off, so their daily statistics and impressions cannot yet be linked to a creator. These rows wait in \texttt{stg\_rejected} and load in the next batch, when the catalog rows have arrived; in May the count is 11 because five sampled impression events also fall on those three videos. The warning is therefore informative, as intended by its severity. The pending-audit share stays near 2\% of gross qualified views, far below the 10\% warning level, and the share of views removed as invalid traffic is about 2.6\%. The consistency check confirms in every month that the rows received from the sources equal the rows accepted plus the rows set aside, that the views per video equal the views per creator and category, and that every mart row satisfies gross = net + invalid + held + blocked.
+
+The gate has also been shown to fail when it should: a test changes the Finance fund by more than 30\% from one month to the next and confirms that the budget check fails, which blocks the approval of any payout run on that snapshot.
+
+\subsection{Reproducibility and Auditability}
+\label{sec:eval-repro}
+
+A payout decision must remain explainable after it has been paid. The system provides four mechanisms, each confirmed on the replayed history.
+
+\begin{itemize}
+    \item \textbf{Rerun of a stored run.} Recomputing the approved May run (\texttt{RUN-202605-001}) from its snapshot and policy version reproduces the pay of all 2,530 creators of the snapshot with a largest difference of 0 VND. This is possible because the snapshot froze the views as known at $\tau$ and the audit adjustments, and because the policy version is immutable.
+    \item \textbf{Idempotent loading.} Running an ETL batch again with the same cut-off copies no rows and changes no core table (Section~\ref{sec:eval-tests}), so a repeated load cannot double-count views.
+    \item \textbf{Frozen audit adjustments.} The adjustment $a_i$ is stored in the snapshot, so later audit revisions do not alter a past run (Section~\ref{sec:eval-tests}).
+    \item \textbf{Decision log.} Every submission, approval, rejection and payment is recorded with the user and the time, and the database refuses a second approved run in the same month even under concurrent approvals.
+\end{itemize}
+
+\subsection{Performance}
+\label{sec:eval-perf}
+
+At the demonstration size (2,000 creators at the start, about 2,500 by May), one ETL batch takes about 3 to 4 seconds on the development machine, each linear program solves in milliseconds with HiGHS \cite{huangfu2018highs}, and the bootstrap that seeds the world and replays five complete months takes about 75 seconds. Because a single Plan LP solves in a few milliseconds, the what-if curve over the new-creator share (26 points from 0\% to 50\% in steps of 2\%) and the budget curve are computed on request while the user waits, which keeps the analysis interactive. The goal-seeking questions solve the Pay LP repeatedly by bisection and are also computed on request. The behaviour at production volume (about 600 million plays and 1.5 billion impressions per month) has not been measured; this is listed as a limitation below.
+
+\subsection{Assessment Against the Characteristics of a DSS}
+\label{sec:eval-dss}
+
+Turban et al. list fourteen characteristics and capabilities of a DSS \cite{turban2005dss}. Table~\ref{tab:eval-dss} assesses the system against each and marks where it meets a characteristic only in part.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{|p{0.27\textwidth}|c|X|}
+\hline
+\textbf{Characteristic} & \textbf{Met} & \textbf{How the system meets it} \\
+\hline
+Support for semistructured problems & Yes & The LPs solve the structured part (rates, traffic); people set the fund, floors and bands and judge the trade-offs. \\
+\hline
+Support for managers at several levels & Partly & Designed for tactical decisions by middle managers; strategic choices (size of the fund) enter only as parameters and through goal seeking. \\
+\hline
+Support for individuals and groups & Partly & Three roles act on the same results through a workflow; there are no group-decision tools such as voting or discussion threads. \\
+\hline
+Interdependent or sequential decisions & Yes & The Plan feeds the views that Pay settles, and paid amounts set the next month's floors. \\
+\hline
+Support for all phases of decision making & Yes & Intelligence (load, gate, review), design (models, scenarios), choice (comparison, approval), implementation (payment, payout file). \\
+\hline
+Variety of decision processes and styles & Partly & Analytic users can explain every payout and sweep parameters; there is no alternative heuristic mode. \\
+\hline
+Adaptive over time & Partly & Parameters are versioned policies that can change every month; the structure of the models is fixed in code. \\
+\hline
+Ease of use & Yes & One page per step of the monthly cycle, plain-language labels, actions shown only to the role allowed to perform them. \\
+\hline
+Effectiveness rather than efficiency & Yes & The value lies in better payouts (no broken floors, exact budget) rather than in faster processing. \\
+\hline
+Humans control the process & Yes & No result takes effect without submission, approval by a different person, and payment by Finance. \\
+\hline
+Ease of development by end users & No & Models and queries are developed by programmers; end users can only change parameters. \\
+\hline
+Modeling and analysis & Yes & Two LPs, two baselines, what-if, sensitivity of the budget, goal seeking, rerun. \\
+\hline
+Data access & Yes & A warehouse integrating six heterogeneous sources, with history and audits as known at a cut-off. \\
+\hline
+Stand-alone, integrated or web-based & Yes & A web application deployed with Docker Compose; payments are written back to the Finance source. \\
+\hline
+\end{tabularx}
+\caption{Assessment against the fourteen characteristics of a DSS}
+\label{tab:eval-dss}
+\end{table}
+
+Nine characteristics are met fully and four in part; only end-user development is not supported. The partial ones reflect deliberate scope decisions: the decision is tactical and recurring, so stability of the models was preferred over flexibility of their structure.
+
+\subsection{Limitations and Open Gaps}
+\label{sec:eval-limits}
+
+The replayed history and the review of the implementation revealed the limitations below. Each is stated with its cause, its impact and a possible remedy.
+
+\begin{enumerate}
+    \item \textbf{Floors stay high after a surge month.} \emph{Cause:} a protected creator's floor is 90\% of the mean pay of the last three months, and for the three months after Tết the mean includes the Tết month. \emph{Impact:} protected creators still need a top-up in the months whose floors average over February (about 91 million VND in March, 393 million in April and 165 million in May), and because the total is fixed, every top-up lowers the rates of all other creators. \emph{Remedy:} cap the total top-up, for example by the reserve carried in, or leave months marked as seasonal out of the mean, and compare the variants on the replayed history.
+    \item \textbf{No traffic plan exists in a surge month.} \emph{Cause:} the Plan LP prices next month's impressions at last month's pay per impression, while the capacity in February is 30\% higher. \emph{Impact:} the February plan is infeasible at $\psi = 0.8$ and the month runs without a plan. \emph{Remedy:} scale every $p_s$ by $\sum_s L_s / T$ to anticipate the rate cut, lower $\psi$ by policy for seasonal months, or plan several months together.
+    \item \textbf{Proportional response in the plan forecast.} \emph{Cause:} the forecast assumes that views and pay scale proportionally with impressions, whereas the audience saturates. \emph{Impact:} the forecast top-up is biased (222.0 against 393 million VND in April). \emph{Remedy:} fit a saturating curve per segment on past months and use it in the forecast, keeping it only if the measured error decreases.
+    \item \textbf{Plans move to band edges.} \emph{Cause:} the optimum of a linear program lies at a vertex, so segments with the highest watch time per impression reach the upper band and the others the lower band. \emph{Impact:} a segment can alternate between $+20\%$ and $-20\%$ of its traffic from one month to the next, and a tier kept at its lower band for six months retains only $0.8^6 \approx 26\%$ of its traffic. \emph{Remedy:} the minimum share $\sigma_s$ already bounds the compounding loss; a penalty on month-to-month change or narrower bands would reduce these alternations.
+    \item \textbf{The budget check of the gate does not compare the two budget sources.} \emph{Cause:} the check \texttt{DQ\_BUDGET} (query Q9) validates the Finance table \texttt{fact\_fund\_budget\_month}: the month has a budget, its reserve lies between 0 and 10\%, and its fund is within 30\% of last month's. The models, however, take their budget from the policy (\texttt{distributable\_vnd}, derived from \texttt{fund\_vnd} and \texttt{reserve\_ratio}) plus the reserve carried in. The gate never compares the policy fund with the fund approved by Finance. \emph{Impact:} a policy whose fund differs from the Finance budget passes the gate, and a run can be approved on a budget that Finance did not approve. \emph{Remedy:} add a check that the policy's fund and reserve equal the Finance budget of the month, or read the budget of the models from \texttt{fact\_fund\_budget\_month}.
+    \item \textbf{The duplicate-run check protects only earlier runs.} \emph{Cause:} \texttt{DQ\_RUN\_DUPLICATE} counts (run, creator) pairs that appear twice in \texttt{dss\_run\_creator\_payout}, but it runs when the month is frozen, and the month's own runs are created after the snapshot. \emph{Impact:} a duplicate in the runs of the frozen month itself is not detected by the gate. \emph{Remedy:} repeat the check when a run is submitted or approved.
+    \item \textbf{A rerun reads last month's rates as they are now.} \emph{Cause:} the reference rates $q_c$ are read from the currently approved run of the previous month instead of being stored with the run. \emph{Impact:} if a previous approval were ever changed, a rerun would differ from the stored result. \emph{Remedy:} store the previous run identifier with the run, or freeze $q_c$ in the snapshot as is done for $a_i$.
+    \item \textbf{Late CRM changes do not re-key loaded facts.} \emph{Cause:} the creator version of a fact is resolved when the fact is loaded. \emph{Impact:} a CRM change that arrives after the fact but is dated earlier leaves a few days attributed to the previous tier. \emph{Remedy:} re-resolve the keys of the affected creator's facts from the change day, using the existing monthly partition rebuild.
+    \item \textbf{Event tables are samples.} \emph{Cause:} the simulator writes plays and impressions for about 10\% of creators. \emph{Impact:} the event-based insights describe the sample; the payout and plan models are not affected because they use complete daily rollups. \emph{Remedy:} load full event logs at production scale.
+    \item \textbf{No scale test.} \emph{Cause:} ETL and solve times were measured only at the demonstration size. \emph{Impact:} the behaviour at production volume is not demonstrated. \emph{Remedy:} run the bootstrap with ten times the creators and measure ETL time per layer, query time of the marts and solve time.
+    \item \textbf{Demonstration security.} \emph{Cause:} the demo users have no passwords, the user is chosen in the interface, and the local databases run without passwords. \emph{Impact:} the deployment is suitable for a local demonstration only. \emph{Remedy:} place real authentication in front of the API, derive the role from the authenticated identity, and set database passwords through environment variables.
+\end{enumerate}
+
+\subsection{Comparison with Related Work}
+\label{sec:eval-related}
+
+Each component of the two models has a counterpart in practice; the combination into one optimization model is specific to this project. Table~\ref{tab:eval-related} compares the Pay LP with published creator and artist payout programs.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|p{0.22\textwidth}|X|X|}
+\hline
+\textbf{Program} & \textbf{Mechanism} & \textbf{Relation to this DSS} \\
+\hline
+YouTube Shorts revenue sharing \cite{youtube26shorts} & Ad revenue of the Shorts feed is pooled every month; each creator is allocated a share of the pool equal to the creator's share of engaged views and keeps 45\% of that allocation & A fixed pool divided by views, comparable to the merit part of pay; no floor and no rate stability \\
+\hline
+TikTok Creator Fund (2020 to 2023) \cite{tiktok20fund} & A fixed fund announced by the platform; the rule for dividing it among creators was not published & The same fixed-fund setting as the Pay LP; with a fixed fund and varying views, the pay per view tends to vary from month to month \\
+\hline
+TikTok Creator Rewards Program \cite{tiktok24rewards} & Rewards original videos longer than one minute, adjusted by originality, play duration, search value and engagement & Comparable to the qualified-view definition and the engagement bonus \\
+\hline
+Music streaming (Spotify, Deezer) \cite{spotify_streamshare,deezer23artist} & Spotify applies an artist's share of streams to a market's royalty pool; Deezer's artist-centric model (2023) gives a higher weight to professional artists and to streams that listeners actively chose & A pool divided by share of consumption, as in the merit part of pay; the weighting by quality is comparable to the engagement bonus \\
+\hline
+\end{tabularx}
+\caption{Platform payout programs compared with the Pay LP}
+\label{tab:eval-related}
+\end{table}
+
+None of these programs publishes an optimization model. Using a linear program to set the rate of each category every month, under a budget equality, floors for protected creators and a limit on rate changes, is the design contribution of this project.
+
+On the traffic side, Singh and Joachims define fairness of exposure in rankings as linear constraints on the exposure that groups of items receive, and maximize user utility subject to those constraints \cite{singh18fairness}. The Plan LP follows the same pattern at a coarser level: exposure becomes monthly impressions, groups become creator segments, user utility becomes watch time, and the fairness constraints become the minimum share of new creators and the stability bands of the established tiers. In both cases the cost of fairness is measured as the utility given up, which the Plan page shows as the watch-time curve against the new-creator share. The difference lies in the level of decision: the paper decides each ranking, whereas the Plan LP decides monthly totals per segment and leaves the choice of individual videos to the recommender. Wang et al.\ find that naive fairness-driven allocation heuristics are inefficient and that the revenue-optimal policy screens creators by capability \cite{wang26dynamic}, which supports the choice of segment-level quotas with a minimum for new creators rather than an equal split.

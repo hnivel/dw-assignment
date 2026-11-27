@@ -1,0 +1,66 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+\subsection{Summary}
+
+This project built a decision support system for a recurring, semistructured and tactical decision of a short-video platform: how to allocate a fixed monthly creator fund. The decision has two linked parts, the traffic plan before the month and the payout after it, and three conflicts that a manager cannot resolve with a simple rule (Section~\ref{sec:problem}). Table~\ref{tab:concl-conflicts} summarizes how the system addresses each conflict and what the replayed history shows.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|p{0.2\textwidth}|X|X|}
+\hline
+\textbf{Conflict} & \textbf{Mechanism of the DSS} & \textbf{Result on the replayed history} \\
+\hline
+Spend exactly the budget against keep the floors of top creators & Two-stage Pay LP: budget equality and floors as constraints, minimal top-up first, then rates as close as possible to last month & In every month the Pay LP uses 100.00\% of the budget with no protected creator below the floor; the baselines break up to 82 floors or miss the budget by up to 26.58\% \\
+\hline
+Short-term watch time against a fair start for new creators & Plan LP: watch time as objective, a minimum number of impressions per new creator and stability bands for the established tiers as constraints, with what-if curves showing the cost of fairness & Plans for March to May guarantee new creators a minimum share between 9.3\% and 10.3\% of impressions while respecting the bands; the February plan is reported as infeasible instead of being forced \\
+\hline
+Pay on time against pay only checked views & Audits kept with their recording time, marts computed as known at the cut-off $\tau$, held views released later, audit adjustments frozen in the snapshot & About 2\% of views are held each month and paid in a later month; past runs are reproduced to the VND \\
+\hline
+\end{tabularx}
+\caption{The three conflicts of the business problem and how the DSS addresses them}
+\label{tab:concl-conflicts}
+\end{table}
+
+The expected goals of Section~\ref{sec:problem-goals} are met as follows. The goals of the Pay model (spend the budget, keep the promise to protected creators, pay mostly for views, explain every payout) are met in every replayed month: the budget is spent exactly, no floor is broken, between 92.1\% and 100\% of pay is earned on views, and every payout is decomposed into merit, top-up and audit adjustment on the Payouts page. The goals of the Plan model (stay within the budget, give new creators a fair start, keep viewers watching) are met whenever a feasible plan exists; the forecast top-up of a plan is reported but not constrained, and its accuracy is limited, as discussed in Section~\ref{sec:eval-plan}.
+
+\subsection{Contributions}
+
+The project makes four contributions.
+
+\begin{itemize}
+    \item \textbf{A formulation of creator payout as optimization.} The two-stage Pay LP sets the rate of each content category under a budget equality, floors for protected creators, a priority for Education and a minimum rate, and then keeps the rates stable among the solutions with minimal top-up. The Plan LP applies the idea of fairness as linear constraints on exposure to monthly traffic per creator segment.
+    \item \textbf{A layered warehouse over six heterogeneous sources.} The raw, stg, core, mart and results layers in ClickHouse integrate three PostgreSQL and three MySQL databases with different naming, time zones, units and codes, keep the creator history as an SCD Type 2 dimension, and keep every audit revision with its recording time.
+    \item \textbf{Governance of the hand-over from data to decision.} A frozen snapshot, an immutable policy version, a quality gate that is a precondition for approval, a separation of duties between preparer, approver and payer, and a rerun that reproduces any past run.
+    \item \textbf{A complete, runnable system.} A web application, an HTTP API, 63 automated tests that reproduce every worked example, and a world simulator that replays five months, including a Tết surge, so that the system can be evaluated without real data.
+\end{itemize}
+
+\subsection{Lessons Learned}
+
+Several concepts of the course proved decisive in practice, sometimes for reasons that the theory states only briefly.
+
+\begin{itemize}
+    \item \textbf{Layers separate concerns that change at different rates.} Keeping untouched source copies in raw allowed cleaning rules to be corrected and replayed without reading the sources again; keeping every cleaning rule in one stg view made each rule testable in isolation; and the monthly marts gave the models small, fixed inputs, which made runs fast and comparable.
+    \item \textbf{History must be recorded when the data is loaded.} The CRM overwrites the tier, and the audit system revises its verdicts. Without the SCD Type 2 creator dimension and the recording time of each audit, the system could not have known a creator's tier at the start of a month or reproduced a payout after later audits; neither piece of history can be reconstructed from the sources afterwards.
+    \item \textbf{Data quality checks tend to be effective when they can block an approval.} The quality gate became effective when the approval of a payout run was made conditional on it; a report of the same checks without that rule would not prevent payment on inconsistent data.
+    \item \textbf{Multiple goals need an explicit order.} The goals of the payout have an order: spend the budget and keep the floors first, then minimize top-up, then keep the rates stable. Translating that order into two lexicographic stages, rather than a weighted sum, made each result explainable in the decision makers' own terms.
+    \item \textbf{An infeasible model provides information.} An infeasible plan can look like a defect; the infeasible February plan is in fact the model reporting that last month's rates cannot pay for the surge. Presenting the reason on screen turned the infeasibility into information for the decision.
+\end{itemize}
+
+\subsection{Future Work}
+
+The limitations of Section~\ref{sec:eval-limits} suggest the following extensions, in order of expected benefit:
+
+\begin{enumerate}
+    \item Fit a saturating response of views to impressions per segment on the history of past months and use it in the plan forecast, so that the forecast top-up becomes reliable enough to constrain.
+    \item Charge the forecast top-up to the budget of the Plan LP, or cap the total top-up by the reserve carried in.
+    \item Plan several months together, so that a surge month can be planned and the tiers with low watch time per impression can receive traffic in the months where it costs least.
+    \item Leave months marked as seasonal out of the mean pay that defines the floors.
+    \item Extend the quality gate to compare the policy's fund and reserve with the budget approved by Finance, and repeat the duplicate-run check when a run is approved.
+    \item Run the system at ten times the demonstration volume and measure ETL, query and solve times per layer.
+    \item Replace the demonstration users with real authentication and derive the role from the authenticated identity.
+\end{enumerate}
+
+With these extensions, the system would move from a validated prototype on simulated data to a tool that a platform could pilot on its own history, starting with the payout decision, where the evidence of benefit is strongest.

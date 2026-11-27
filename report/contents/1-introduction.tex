@@ -1,0 +1,77 @@
+\section{Introduction}
+\label{sec:intro}
+
+\subsection{Context}
+\label{sec:intro-context}
+
+Short-video platforms such as TikTok, YouTube Shorts and Zalo Video depend on creators for their supply of videos and return part of their revenue to them, although each platform divides the money in its own way \cite{youtube26shorts,tiktok24rewards}. This project assumes the operating model shown in Figure~\ref{fig:intro-context}. Creators upload videos; a recommender system places the videos in the feeds of viewers, and each placement of a video in a feed is an \textit{impression}; viewers watch and scroll, and a play that lasts at least five seconds counts as a \textit{qualified view}. Because the supply of videos depends on creators, the platform returns part of its revenue to them through a monthly creator fund, which pays a rate per 1,000 qualified views (the RPM, revenue per mille) that differs by content category.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    actor/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!8, align=center,
+                  minimum width=3.2cm, minimum height=1.1cm, font=\small},
+    flow/.style={-{Stealth[length=2.5mm]}, thick, bkblue},
+    lbl/.style={font=\scriptsize, align=center, text=black!75},
+    dec/.style={draw=red!70!black, rounded corners=2pt, fill=red!5, font=\scriptsize\bfseries,
+                text=red!70!black, inner sep=3pt}]
+    \node[actor] (c) at (0,0) {\textbf{Creators}\\[-1pt]\scriptsize upload videos};
+    \node[actor] (r) at (5,0) {\textbf{Recommender}\\[-1pt]\scriptsize places videos in feeds};
+    \node[actor] (v) at (10,0) {\textbf{Viewers}\\[-1pt]\scriptsize watch and scroll};
+    \node[actor] (f) at (5,-3) {\textbf{Monthly creator fund}\\[-1pt]\scriptsize 5 bn VND, approved by Finance};
+    \draw[flow] (c) -- node[lbl, above] {videos} (r);
+    \draw[flow] (r) -- node[lbl, above] {impressions} (v);
+    \draw[flow] (v) |- node[lbl, pos=0.25, right] {qualified views\\($\ge$ 5 s)} (f);
+    \draw[flow] (f) -| node[lbl, pos=0.75, left] {pay per 1,000\\qualified views\\(RPM)} (c);
+    \node[dec, above=0.15cm of r] {Decision 1, Plan: traffic per creator segment};
+    \node[dec, below=0.15cm of f] {Decision 2, Pay: RPM per category and top-up};
+\end{tikzpicture}
+\caption{Operating model of a short-video platform and the two decisions supported by the system}
+\label{fig:intro-context}
+\end{figure}
+
+The platform studied in this project serves about 600 million plays and 1.5 billion feed impressions per month, distributes a creator fund of 5 billion VND per month (of which 4\% is held back as a reserve against fraud found after payment), organizes videos into five content categories and creators into four segments (new creators in their first 90 days, and the established Tier 1, Tier 2 and Tier 3), and keeps its operational data in six source databases owned by six different teams. Since no real platform data is available to the team, a world simulator simulates the platform and writes realistic operational data, including the defects of real sources, into those six databases (Section~\ref{sec:app-sim}).
+
+\subsection{Motivation and Problem Statement}
+\label{sec:intro-motivation}
+
+Every month the platform faces two linked allocation decisions. Before the month, it decides how many feed impressions each creator segment receives (the \textbf{Plan}); after the month, it decides the RPM of each content category and the extra payment (top-up) that keeps the most valuable creators at a promised minimum (the \textbf{Pay}). The decisions are linked because traffic determines views and views determine pay. They are also difficult, because three pairs of goals conflict:
+
+\begin{itemize}
+    \item \textbf{Budget against promises.} The fund is fixed, but views fluctuate. During the Lunar New Year (Tết) Entertainment views surge; keeping last month's rates then overspends the fund, while cutting every rate by the same factor breaks the minimum pay promised to top creators.
+    \item \textbf{Short-term watch time against the long-term supply of creators.} Giving traffic to established creators maximizes watch time today, but new creators who receive no early exposure leave the platform before their content can be evaluated.
+    \item \textbf{Paying on time against paying correctly.} Fraud audits arrive days after the traffic they judge. Paying on the counts available at month end pays fraudulent views; waiting for every audit pays creators late.
+\end{itemize}
+
+In current practice such decisions tend to be made with spreadsheets and simple rules (keep last month's rates, or scale them uniformly). These rules are transparent but ignore the conflicts above, and the spreadsheet cannot hold the event-level data, keep the history of creators and audits, or reproduce a past decision. The problem addressed by this project is therefore: \textit{how can a platform decide, every month and on trustworthy data, the traffic of each creator segment and the pay of each creator, so that the fund is spent exactly, the promises to top creators are kept, new creators receive a fair start, and every payout can be explained and reproduced?}
+
+\subsection{Objectives and Scope}
+\label{sec:intro-objectives}
+
+The objective of the project is to build a decision support system (DSS) that supports the two monthly decisions with a data warehouse over the six operational sources and two linear programming models. More precisely, the project aims to:
+
+\begin{enumerate}
+    \item define the business problem with its organizational context, decision makers and measurable goals;
+    \item design a data management subsystem that integrates six heterogeneous sources into a layered data warehouse, keeps the history of creators and fraud audits, freezes the monthly inputs of the models, and blocks an approval when the data fails its quality checks;
+    \item formulate the two decisions as linear programs, compare them with the rules a manager would apply without the system, and support what-if, sensitivity and goal-seeking analyses;
+    \item implement an application with role-based pages for the analyst, the approver and Finance, covering the whole monthly cycle from planning to payment;
+    \item evaluate the system on a replayed history of five months, including the Tết surge of February 2026.
+\end{enumerate}
+
+The scope is limited to the monthly allocation of one fund in one country. The recommender system itself (which creator inside a segment receives a given impression) is outside the scope: the DSS sets the quota of each segment, and the recommender distributes it.
+
+\subsection{Contributions}
+\label{sec:intro-contributions}
+
+The main contributions of the project are the following:
+\begin{itemize}
+    \item a two-stage \textbf{Pay LP} that spends the budget exactly, keeps every protected creator at the floor with the least top-up, and keeps the category rates as close as possible to last month, together with two baselines that represent the current practice;
+    \item a \textbf{Plan LP} that allocates impressions to creator segments under explicit fairness constraints (opportunity for new creators, stability for established tiers);
+    \item a five-layer \textbf{ClickHouse data warehouse} (raw, stg, core, mart, results) with a star schema, a creator dimension of SCD Type 2, fraud audits stored as known at the payment cut-off, and a six-check \textbf{quality gate} that is a precondition of approval;
+    \item a governed \textbf{workflow} in which every result is tied to a frozen snapshot and an immutable policy version, approved by a different person than its preparer, recorded in a decision log, and reproducible to the VND.
+\end{itemize}
+
+\subsection{Report Organization}
+\label{sec:intro-organization}
+
+The report follows the structure required by the course. Section~\ref{sec:problem} defines the business problem: the organizational context, the decision makers, the decisions and the expected goals. Section~\ref{sec:solution} presents the proposed solution: it first reviews the theoretical background of decision support systems, data warehousing, dimensional modelling, data quality and optimization models, then describes the decision models, the data management subsystem, the model management subsystem and the user interface, and relates each design choice to the theory. Section~\ref{sec:app} describes the development and implementation of the application. Section~\ref{sec:eval} evaluates the system on the replayed history and discusses its limitations. Section~\ref{sec:conclusion} concludes. Appendix~1 reports the teamwork; Appendix~2 lists the warehouse tables and Appendix~3 gives the commands for reproduction.

@@ -1,0 +1,195 @@
+\subsection{Decision Models}
+\label{sec:models}
+
+The goals of Table~\ref{tab:problem-goals} are linear in the decisions: budgets are sums, floors are lower bounds on sums, and stability bands are bounds relative to last month. Mathematical programming, whose best-known technique is linear programming, concerns the optimal allocation of limited resources among competing activities under constraints \cite{bradley1977applied,turban2005dss}; linear programming is therefore an appropriate model class. A linear model also brings two practical benefits: the solver proves optimality or infeasibility, so every result is a proven optimum or a proven infeasibility, and each solve takes milliseconds, so what-if and goal-seeking analyses can call the model hundreds of times interactively.
+
+\subsubsection{Pay LP: a two-stage linear program}
+\label{sec:pay-lp}
+
+The Pay LP is solved after the month, on the inputs frozen in the month's snapshot. Table~\ref{tab:pay-notation} defines its notation.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|l|}
+\hline
+\textbf{Symbol} & \textbf{Meaning} & \textbf{Type} \\
+\hline
+$c$ & Content category: EDU, TECH, MUSIC, ENT, GENERAL & Index \\
+\hline
+$i$ & Creator of the snapshot & Index \\
+\hline
+$r_c$ & RPM of category $c$ (VND per 1,000 weighted views) & Decision \\
+\hline
+$u_i$ & Top-up of protected creator $i$ (VND), $u_i \ge 0$ & Decision \\
+\hline
+$\delta$ & Largest relative change of a rate against last month (stage 2) & Decision \\
+\hline
+$v_{ic}$ & Weighted qualified views: net qualified views $\times (1 + \beta_{ic})$, with the engagement bonus $\beta_{ic} = \beta_{\max} \cdot \mathrm{clamp}\big((CR_{ic} - CR_0)/(CR_1 - CR_0), 0, 1\big)$ & Parameter \\
+\hline
+$V_c$ & $\sum_i v_{ic}$ over eligible creators & Parameter \\
+\hline
+$a_i$ & Audit adjustment of creator $i$, frozen in the snapshot & Parameter \\
+\hline
+$B_t$ & Budget: $\mathit{fund}_t (1 - \rho_t) + \rho_{t-1} \mathit{fund}_{t-1}$, where the second term is the reserve held back by the previous month's approved run (0 in the first month) & Parameter \\
+\hline
+$q_c$ & Last month's approved RPM of category $c$ & Parameter \\
+\hline
+$F_i$ & Floor: $\lceil \varphi \times$ mean monthly pay over the months with a payout among the last three$\rceil$, $\varphi = 0.9$ & Parameter \\
+\hline
+$P$ & Protected creators: eligible (active contract, no banned day), Tier 1 at month start, at least $n_{\min} = 8$ videos, paid last month & Set \\
+\hline
+$\mu, r_{\min}, \varepsilon$ & Education priority 1.2; minimum rate 5,000 VND; top-up tolerance 1\% & Policy \\
+\hline
+$\mathit{pay}_i$ & $\sum_c r_c v_{ic}/1000 + u_i + a_i$ & Result \\
+\hline
+\end{tabularx}
+\caption{Notation of the Pay LP}
+\label{tab:pay-notation}
+\end{table}
+
+\paragraph{Stage 1: minimize the top-up.}
+\begin{align*}
+\min\ & \textstyle\sum_{i \in P} u_i\\
+\text{s.t. } & \textstyle\sum_c r_c V_c/1000 + \sum_{i \in P} u_i + \sum_i a_i = B_t && \text{(spend the budget exactly)}\\
+& \textstyle\sum_c r_c v_{ic}/1000 + u_i + a_i \ge F_i, \quad i \in P && \text{(protected creators at the floor)}\\
+& r_{\mathrm{EDU}} \ge \mu \, r_{\mathrm{GENERAL}} && \text{(Education priority)} \\
+& r_c \ge r_{\min}, \quad u_i \ge 0 && \text{(minimum rate, non-negative top-up)}
+\end{align*}
+
+\paragraph{Stage 2: keep the rates close to last month.} Let $U^{*}$ be the optimum of stage 1. Stage 2 keeps every constraint of stage 1 and solves
+\begin{align*}
+\min\ & \delta \\
+\text{s.t. } & \textstyle\sum_{i \in P} u_i \le (1 + \varepsilon)\, U^{*} && \text{(top-up within 1\% of the best)} \\
+& -\delta q_c \le r_c - q_c \le \delta q_c && \text{for every } c \text{ with } q_c > 0.
+\end{align*}
+The absolute value of the rate change is written as two linear inequalities, so stage 2 remains a linear program. A negligible cost ($10^{-12}$) on each $u_i$ in stage 2 prevents the solver from spending the tolerance without reason.
+
+\paragraph{Why two stages.} Goals G2, G3 and G4 compete: the rates that need the least top-up are not, in general, the rates closest to last month. One way to handle such conflicts is to transform the goals into a single measure of effectiveness, which raises the difficulty of choosing the weights \cite{turban2005dss}. A weighted sum of top-up and rate change would require a price for one percentage point of rate change in VND of top-up, which the decision makers cannot state. The decision makers can, however, state a priority: the floors and the budget are commitments, the top-up is cash not earned on views and must be as small as possible, and among the solutions with almost minimal top-up the most stable rates are preferred. This priority order is exactly a lexicographic (preemptive) treatment of the goals \cite{hillier2021intro}, which the two stages implement; the tolerance $\varepsilon$ makes the priority slightly soft, so that a negligible increase of top-up can yield a large gain in stability.
+
+\paragraph{The audit adjustment inside the budget.} Following the business rule agreed with the decision makers, the audit adjustment $a_i$ is part of the distributed budget, and the floor applies to the pay including $a_i$. A claw-back from one creator is therefore redistributed to the other creators of the same month through slightly higher rates, and a protected creator who is clawed back receives a larger top-up. The alternative, settling corrections outside the fund, is discussed among the limitations (Section~\ref{sec:eval-limits}).
+
+\paragraph{Feasibility.} Stage 1 is infeasible when the floors alone exceed the budget ($\sum_{i \in P} F_i > B_t$) or when the budget cannot pay the minimum rates. The application checks the first condition before solving and refuses the run with an explanation; any other infeasibility is stored with the status \texttt{INFEASIBLE}, and an infeasible run cannot be approved.
+
+\subsubsection{Baselines: the current practice as models}
+\label{sec:baselines}
+
+A DSS is useful only if its recommendation is better than what the decision maker would do without it. The two rules of the current practice are therefore implemented as models and solved on the same snapshot as the Pay LP:
+
+\begin{itemize}
+    \item \textbf{B1, keep rates:} $r_c = q_c$, no top-up. The total pay floats and can overspend or underspend the budget.
+    \item \textbf{B2, same cut for all:} $r_c = k \cdot q_c$ with $k = (B_t - \sum_i a_i) / (\sum_c q_c V_c / 1000)$, no top-up. The total equals the budget, but floors can break.
+\end{itemize}
+
+\subsubsection{Worked example of the Pay LP}
+\label{sec:pay-example}
+
+Three creators share a budget of 48.0 million VND (a fund of 50.0 million minus the 4\% reserve, in the first month). Creator A is Tier 1 and protected, with a mean pay of 30.0 million VND, so $F_A = 27.0$ million; B is Tier 2 and C is new. Entertainment views surged at Tết. Last month's rates were 10,000, 12,000 and 10,000 VND per 1,000 views for Entertainment, Education and General. Table~\ref{tab:pay-example} gives the inputs and the results of the three scenarios; B2 scales every rate by $48/60 = 0.8$.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|X|c|c|c|c|c|c|}
+\hline
+ & \multicolumn{3}{c|}{\textbf{Views (millions)}} & \multicolumn{3}{c|}{\textbf{Pay (million VND)}} \\
+\hline
+\textbf{Creator} & \textbf{ENT} & \textbf{EDU} & \textbf{GEN} & \textbf{B1 keep rates} & \textbf{B2 same cut} & \textbf{Pay LP} \\
+\hline
+A (Tier 1, protected) & 0 & 1.5 & 1.2 & 30.0 & 24.0 & 27.0 \\
+\hline
+B (Tier 2) & 2.0 & 0 & 0 & 20.0 & 16.0 & 13.0 \\
+\hline
+C (NEW) & 0.4 & 0.5 & 0 & 10.0 & 8.0 & 8.0 \\
+\hline
+Total & 2.4 & 2.0 & 1.2 & 60.0 (125\%) & 48.0 (100\%) & 48.0 (100\%) \\
+\hline
+\multicolumn{4}{|l|}{RPM ENT / EDU / GEN (thousand VND)} & 10.0 / 12.0 / 10.0 & 8.0 / 9.6 / 8.0 & 6.5 / 10.8 / 9.0 \\
+\hline
+\multicolumn{4}{|l|}{Creator A against the floor of 27.0} & met & 3.0 short & met, no top-up \\
+\hline
+\end{tabularx}
+\caption{Worked example of the Pay LP and the two baselines}
+\label{tab:pay-example}
+\end{table}
+
+B1 spends 125\% of the budget. B2 spends exactly the budget but leaves A 3.0 million VND below the floor. The LP finds rates that pay A exactly the floor without any top-up ($1.5 \times 10{,}800 + 1.2 \times 9{,}000 = 27.0$ million), keep Education at 1.2 times General, spend exactly 48.0 million, and, among such solutions, change no rate by more than 35\%: the cut falls on Entertainment ($-35\%$), whose views surged, while Education and General lose 10\% each. The automated tests reproduce these numbers exactly (Section~\ref{sec:eval-tests}).
+
+\subsubsection{Plan LP: an exposure linear program}
+\label{sec:plan-lp}
+
+The Plan LP is solved before the month. Its decision $x_s$ is the number of impressions (in millions) of segment $s \in \{\mathrm{NEW}, T1, T2, T3\}$. Its parameters come from the previous month, which must have an approved payout run: $L_s$ the impressions of segment $s$, $w_s$ its watch time per impression, and $p_s$ its pay per impression at the approved rates; $T$ is the capacity forecast of the plan month, $B_t$ the budget, $N_{\mathrm{NEW}}$ the number of new creators at month start, and $d_{\min}$ the impressions each new creator should receive (500,000 at the scale of the simulation, set by the decision makers from experience). The policy holds, per established tier, a lower band $\psi_s$ (default 0.8), an upper band $\upsilon_s$ (default 1.2) and a minimum share $\sigma_s$ of all traffic (default 0, inactive). When all tiers share one value, the lower band is written $\psi$.
+\begin{align*}
+\max\ & \textstyle\sum_s w_s x_s && \text{(total watch time)} \\
+\text{s.t. } & \textstyle\sum_s x_s = T && \text{C1 (traffic)} \\
+& x_{\mathrm{NEW}} \ge d_{\min} N_{\mathrm{NEW}} && \text{C2 (opportunity)} \\
+& \max(\psi_s L_s, \sigma_s T) \le x_s \le \upsilon_s L_s, \quad s \in \{T1, T2, T3\} && \text{C3 (stability)} \\
+& \textstyle\sum_s p_s x_s \le B_t && \text{C4 (budget)} \\
+& x_s \ge 0
+\end{align*}
+
+The minimum share of new creators is $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}} / T$. Combining C1 and C3 yields a hard limit on that share, which the application computes and shows before solving:
+\begin{equation*}
+s_{\mathrm{new}} \le s_{\mathrm{new}}^{\max} = 1 - \sum_{s \ne \mathrm{NEW}} \max(\psi_s L_s, \sigma_s T) / T .
+\end{equation*}
+The limit makes the fairness trade-off of Section~\ref{sec:problem-fairness} visible: every point of stability granted to established tiers lowers the largest opportunity that new creators can receive.
+
+The lower band of C3 is relative to last month, so a tier held at its lower band every month keeps only $\psi^n$ of its traffic after $n$ months ($0.8^6 \approx 26\%$). The minimum share $\sigma_s$ is relative to the traffic of the month and does not compound; it is an extension that lets the decision makers stop such a gradual loss.
+
+After solving, the plan reports the change of each segment against last month, the forecast watch time, the forecast pay, and the \textbf{forecast top-up}: assuming that the merit of each protected creator scales with the traffic of the creator's segment, $\sum_{i} \max(0, F_i - \mathit{merit}_i^{\mathrm{last}} \cdot x_{s(i)}/L_{s(i)})$. The forecast top-up is reported and not constrained, because the actual top-up is decided by the Pay LP on real views; the approver judges whether the forecast is acceptable.
+
+\subsubsection{Worked example of the Plan LP}
+\label{sec:plan-example}
+
+Three segments are considered: Tier 1 with $L = 6$ million impressions, Tier 2 with 3 million and NEW with 1 million; watch time per impression $w = 6, 5, 3$ seconds; pay per impression $p = 5, 4, 3$ VND; $T = 10$ million, $B_t = 45$ million VND, $\psi = 0.8$, $\upsilon = 1.2$; creator A of Tier 1 is protected with a floor of 27.0 million VND. Table~\ref{tab:plan-example} raises the minimum share of new creators step by step.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|c|c|c|c|c|X|}
+\hline
+$s_{\mathrm{new}}$ & \textbf{T1 / T2 / NEW} & \textbf{A pay} & \textbf{B pay} & \textbf{Watch time} & \textbf{Binding constraint} \\
+ & \textbf{(million impr.)} & \textbf{(million VND)} & \textbf{(million VND)} & \textbf{(million s)} & \\
+\hline
+10\% & 6.0 / 3.0 / 1.0 & 30.0 (0\%) & 12.0 (0\%) & 54.0 & Budget \\
+\hline
+15\% & 6.1 / 2.4 / 1.5 & 30.5 ($+1.7\%$) & 9.6 ($-20\%$) & 53.1 & T2 at its lower band \\
+\hline
+20\% & 5.6 / 2.4 / 2.0 & 28.0 ($-6.7\%$) & 9.6 ($-20\%$) & 51.6 & T2 at its lower band; T1 gives up traffic \\
+\hline
+25\% & 5.1 / 2.4 / 2.5 & 25.5 $+$ 1.5 top-up & 9.6 ($-20\%$) & 50.1 & A below its floor (forecast) \\
+\hline
+30\% & \multicolumn{5}{l|}{Infeasible: $s_{\mathrm{new}}^{\max} = 1 - 0.8 \times 9/10 = 28\%$} \\
+\hline
+\end{tabularx}
+\caption{Worked example of the Plan LP when the minimum share of new creators rises}
+\label{tab:plan-example}
+\end{table}
+
+Tier 1 converts impressions into the most watch time, so the LP takes traffic from Tier 2 first, down to its lower band; only then does Tier 1 give up traffic. The 1.5 million VND at 25\% is a forecast; the Pay LP decides the actual top-up after the month. The parameter $\psi$ controls the fairness trade-off: at $s_{\mathrm{new}} = 15\%$, raising $\psi$ from 0.8 to 0.9 gives 5.8 / 2.7 / 1.5 million impressions, which halves the loss of Tier 2 (from $-20\%$ to $-10\%$) for about 0.5\% of watch time.
+
+\subsubsection{Classification of the models}
+\label{sec:models-classification}
+
+Table~\ref{tab:models-variables} classifies the elements of both models with the structure of mathematical models: decision variables, uncontrollable variables (parameters), and result variables \cite{turban2005dss}.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|X|}
+\hline
+\textbf{Model} & \textbf{Decision variables} & \textbf{Uncontrollable variables and parameters} & \textbf{Result variables} \\
+\hline
+Pay LP & $r_c$, $u_i$, $\delta$ & Views $v_{ic}$, adjustments $a_i$, last rates $q_c$, floors $F_i$; policy: fund, reserve, $\varphi$, $\mu$, $r_{\min}$, $\beta_{\max}$, $\varepsilon$ & Pay per creator, total top-up, KPIs (budget used, floor violations, share paid on views, largest rate change) \\
+\hline
+Plan LP & $x_s$ & $L_s$, $w_s$, $p_s$, $T$, $N_{\mathrm{NEW}}$; policy: $\psi_s$, $\upsilon_s$, $\sigma_s$, $d_{\min}$, fund, reserve & Watch time, forecast pay, forecast top-up, change per segment \\
+\hline
+\end{tabularx}
+\caption{Variables of the decision models}
+\label{tab:models-variables}
+\end{table}
+
+Along the other dimensions of model classification \cite{turban2005dss}, both models are \textbf{static}: each takes a single snapshot of one month, although the monthly sequence of Plan and Pay forms a dynamic process that the models do not optimize jointly. Both are solved \textbf{under assumed certainty}: the Pay LP works on views that are already known, which justifies the assumption, whereas the Plan LP uses last month's behaviour and a capacity forecast as if they were certain; the error of this simplification is measured on the replayed history (Section~\ref{sec:eval-plan}). Both are \textbf{normative} models that search for the optimum with an algorithm (the HiGHS solvers \cite{huangfu2018highs}), whereas the baselines B1 and B2 are descriptive rules. Finally, both are \textbf{tactical} models: models used mainly by middle managers to allocate and control the resources of the organization \cite{turban2005dss}.

@@ -1,0 +1,83 @@
+\subsection{Solution Overview}
+\label{sec:overview}
+
+\subsubsection{Architecture}
+
+The proposed solution is a decision support system built from the components that Turban et al. identify in every DSS \cite{turban2005dss}: a data management subsystem, a model management subsystem and a user interface subsystem, used by the decision makers (Figure~\ref{fig:architecture}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{diagrams/architecture.png}
+\caption{Architecture of the DSS: six sources, three subsystems and the three decision makers}
+\label{fig:architecture}
+\end{figure}
+
+\begin{itemize}
+    \item The \textbf{data management subsystem} (Section~\ref{sec:data}) is a ClickHouse data warehouse that acquires the six sources as of a cut-off, cleans and integrates them in five layers, keeps the history of creators and audits, freezes the monthly inputs of the models, and runs the quality gate.
+    \item The \textbf{model management subsystem} (Section~\ref{sec:modelmgmt}) holds the model base (Pay LP, Plan LP, baselines B1 and B2), executes the models on a frozen snapshot with a versioned policy, and records runs, plans and decisions in a PostgreSQL application database.
+    \item The \textbf{user interface subsystem} (Section~\ref{sec:dialog}) offers one page per step of the monthly cycle to the three decision makers, with actions restricted by role.
+\end{itemize}
+
+The fourth subsystem, a knowledge-based subsystem, which Turban et al. describe as optional \cite{turban2005dss}, is not included. The rules of the decision (eligibility, protection, floors, bonus) are explicit business rules that the models and queries encode directly, and the judgement that remains (the policy values, the approval) belongs to the decision makers rather than to an expert system.
+
+\subsubsection{Type of DSS}
+
+In Power's classification \cite{power2004expanded}, the system is a \textbf{compound DSS} that combines two classes. It is \textbf{data-driven}, because its first function is to give access to a large integrated history (views, traffic, audits, payouts) through a data warehouse; and it is \textbf{model-driven}, because its recommendation comes from optimization models whose parameters the decision makers change in what-if and goal-seeking analyses. In Holsapple and Whinston's terms \cite{turban2005dss}, it is a compound of a database-oriented and a solver-oriented DSS. The system covers four levels of analytics: descriptive (comparison of runs and months), diagnostic (the explanation of each payout and the plan against actual), predictive (the forecast pay and top-up of a plan) and prescriptive (the Plan and Pay LPs).
+
+\subsubsection{The monthly cycle and the phases of decision making}
+\label{sec:cycle}
+
+The application organizes the work as a monthly cycle of four steps: \textbf{Plan} before the month, \textbf{Recommender} during the month, \textbf{Pay} after month close, and \textbf{Review} against the plan. Figure~\ref{fig:cycle} shows who acts in each step.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    stp/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!8, align=center,
+                 minimum width=3.4cm, minimum height=1.25cm, font=\small},
+    flow/.style={-{Stealth[length=2.5mm]}, thick, bkblue},
+    who/.style={font=\scriptsize, align=center, text=black!70}]
+    \node[stp] (p) at (0,0) {\textbf{1. Plan}\\[-1pt]\scriptsize before the month};
+    \node[stp] (r) at (4.3,0) {\textbf{2. Recommender}\\[-1pt]\scriptsize during the month};
+    \node[stp] (y) at (8.6,0) {\textbf{3. Pay}\\[-1pt]\scriptsize after month close};
+    \node[stp] (v) at (12.9,0) {\textbf{4. Review}\\[-1pt]\scriptsize after payment};
+    \draw[flow] (p) -- (r);
+    \draw[flow] (r) -- (y);
+    \draw[flow] (y) -- (v);
+    \draw[flow] (v.south) -- ++(0,-0.9) -| node[who, pos=0.25, below] {next month: pay sets floors and pay per impression} (p.south);
+    \node[who, below=0.12cm of p] {Lan prepares,\\Minh approves};
+    \node[who, below=0.12cm of r] {recommender applies\\the approved quotas};
+    \node[who, below=0.12cm of y] {Lan prepares, Minh\\approves, Hoa pays};
+    \node[who, below=0.12cm of v] {everyone};
+\end{tikzpicture}
+\caption{The monthly cycle and the decision makers of each step}
+\label{fig:cycle}
+\end{figure}
+
+Simon's model of decision making, as extended by later authors \cite{simon1977new,turban2005dss}, consists of the phases intelligence, design, choice and implementation, with feedback to earlier phases. Table~\ref{tab:simon} shows that the monthly cycle covers every phase for both decisions, which is one of the characteristics expected from a DSS \cite{turban2005dss}.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|}
+\hline
+\textbf{Phase} & \textbf{Plan decision} & \textbf{Pay decision} \\
+\hline
+Intelligence: find and formulate the problem & Last month's impressions, watch time and pay per impression per segment; capacity forecast; number of new creators; the limit $s_{\mathrm{new}}^{\max}$ (Section~\ref{sec:plan-lp}) & Month loaded as of the cut-off; quality gate; held and blocked views; protected creators and their floors \\
+\hline
+Design: develop alternatives & Policy versions ($\psi_s$, $\upsilon_s$, $\sigma_s$, $d_{\min}$, fund); the Plan LP; what-if curves over $s_{\mathrm{new}}$ and the budget & Three scenarios on one snapshot: the Pay LP and the baselines B1 and B2 \\
+\hline
+Choice: select an alternative & Compare the forecast watch time, pay and top-up; submit; approve one plan & Compare KPIs; explain payouts; goal seeking on floor and budget; submit; approve one run \\
+\hline
+Implementation & The recommender serves the approved quotas & Finance pays the approved run; the ledger records what was settled \\
+\hline
+Feedback & Review: plan against actual per segment & Payments return through the next ETL batch and set next month's floors \\
+\hline
+\end{tabularx}
+\caption{The monthly cycle mapped to the phases of decision making}
+\label{tab:simon}
+\end{table}
+
+\subsubsection{Information flow}
+
+One month $m$ flows through the system as follows. The world simulator writes the month into the six sources (in production, the operational systems would). After month close, the analyst loads the month: the ETL copies the sources as of the cut-off into raw and builds stg and core. The analyst freezes the month: the snapshot builds the two creator marts and runs the quality gate. The analyst calculates the payouts: the three scenarios run on the snapshot with one policy version and write their results to the warehouse. The approver approves one run, which writes the settlement ledger; Finance pays it, which writes the payslips into the Finance source; the next ETL batch brings them back into the warehouse, where they become the floors of the next month. The plan of month $m+1$ is calculated from the approved run of month $m$ and the capacity forecast of month $m+1$.

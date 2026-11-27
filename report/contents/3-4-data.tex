@@ -1,0 +1,316 @@
+\subsection{Data Management Subsystem}
+\label{sec:data}
+
+Every month the two models need a small set of trustworthy numbers: qualified views per creator and category net of fraud, the tier and segment of each creator at the start of the month, last month's pay, the audit corrections of earlier months, and impressions, watch time and pay per impression for each segment. These numbers originate in six operational databases that were not designed for this purpose. The data management subsystem acquires the source data, cleans and integrates it, keeps its history, freezes the monthly model inputs, and refuses an approval when the data fails its quality checks. Its design rests on eight ideas, presented in this section in the order of the data flow: the sources, the layers, the ETL batch with its cleaning rules, the star schema, the creator history, the audits as known at the payment cut-off, the monthly snapshot with its quality gate, and the choice of two stores.
+
+\subsubsection{Six sources, six designs}
+\label{sec:sources}
+
+The sources reproduce the heterogeneity that cleansing and conforming must resolve in a warehouse: domain conflicts, nonstandard formats and data spread over several sources \cite{kimball2013toolkit}, here combined with differences of database system, naming, units and time zones. Three sources run on PostgreSQL and three on MySQL, and each has its own conventions (Table~\ref{tab:sources}).
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|p{0.17\textwidth}|p{0.25\textwidth}|X|}
+\hline
+\textbf{\#} & \textbf{Source (engine)} & \textbf{Tables} & \textbf{What is different} \\
+\hline
+S1 & Video Analytics (PostgreSQL) & \texttt{video\_catalog}, \texttt{play\_events}, \texttt{video\_daily\_stats} & Time as epoch milliseconds; duration in seconds; completion in percent; duplicate events; creator written as \texttt{123}; legacy category codes \\
+\hline
+S2 & Content Distribution (MySQL) & \texttt{impression}, \texttt{impression\_daily}, \texttt{capacity\_forecast} & camelCase names; Vietnam-time \texttt{DATETIME} without zone; JSON columns; upper-case video identifier; no creator identifier \\
+\hline
+S3 & Trust \& Safety (PostgreSQL) & \texttt{"AuditResults"} & PascalCase quoted names; day as \texttt{INT} \texttt{20260901}; verdicts OK, SUSPICIOUS, BANNED; creator as \texttt{cr\_000123}; corrections as new revisions \\
+\hline
+S4 & Creator CRM (MySQL) & \texttt{creator}, \texttt{contract} & Rows overwritten without history; tiers Gold, Silver, Bronze; gender M, Nam, F, Nữ; \texttt{1900-01-01} meaning an unknown birth date; free-text location \\
+\hline
+S5 & Finance (MySQL, legacy) & \texttt{creator\_payout}, \texttt{fund\_budget} & Dates as text \texttt{dd/MM/yyyy}; reserve \texttt{4} meaning 4\%; corrections overwrite the month \\
+\hline
+S6 & Reference (PostgreSQL) & four mapping and calendar tables & Maintained by hand: extra spaces, mixed case, decomposed Unicode \\
+\hline
+\end{tabularx}
+\caption{The six source databases and their differences}
+\label{tab:sources}
+\end{table}
+
+The same creator therefore appears as \texttt{123}, \texttt{cr\_000123} and \texttt{CR000123}, and the same instant as a UTC epoch in milliseconds in S1 and as a Vietnam local time without zone in S2. ClickHouse reads each source directly through a database engine (PostgreSQL or MySQL), so no intermediate files are produced.
+
+\subsubsection{Five layers, from raw copy to model results}
+\label{sec:layers}
+
+Figure~\ref{fig:warehouse-overview} shows the warehouse layer by layer, and Table~\ref{tab:layers} states the content of each layer and the reason why it exists.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{diagrams/warehouse-overview.png}
+\caption{The warehouse layer by layer: one ETL batch per month moves data left to right; model results return into the results layer, and approvals live in PostgreSQL}
+\label{fig:warehouse-overview}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|p{0.15\textwidth}|}
+\hline
+\textbf{Layer} & \textbf{Content} & \textbf{Reason for the layer} & \textbf{Read by} \\
+\hline
+raw & 15 tables \texttt{raw\_<source>\_<table>}: untouched copies of the source rows with the source column names, the batch identifier and the copy time & Any number can be traced to the exact source row and batch; cleaning rules can be changed and replayed without reading the sources again & ETL \\
+\hline
+stg & 15 cleaning views \texttt{stg\_<source>\_<table>} and 3 helper views; the table \texttt{stg\_rejected}; the table \texttt{etl\_batch\_count} with the rows copied, set aside and loaded per batch & Every cleaning rule exists in exactly one place; a view stores no data, so the rules always apply to the current raw rows; rows that cannot load are set aside with a reason & ETL \\
+\hline
+core & Star schema: 6 dimension tables (including the SCD Type 2 \texttt{dim\_creator}), 8 fact tables, 2 mapping tables & One meaning of view, qualified view, creator, tier, segment and category for every analysis & Snapshot queries, analyses \\
+\hline
+mart & 4 tables: monthly inputs per creator and category and per creator, frozen per snapshot; inputs per segment and month, built from the approved run; the gate results & The models read a few thousand rows instead of scanning events, and every run of a month uses exactly the same inputs & Pay LP, Plan LP, gate \\
+\hline
+results & 6 tables \texttt{dss\_*}: rates per category, merit per creator and category, per-creator payouts, plan segments, KPIs, settlement ledger & Results are stored under their run or plan identifier and never overwritten; the ledger feeds the next snapshot & Application, next snapshot \\
+\hline
+\end{tabularx}
+\caption{The five layers of the warehouse}
+\label{tab:layers}
+\end{table}
+
+\paragraph{Relation to recognized architectures.} The layering is not invented for this project; it combines elements of the architectures described in the literature. Table~\ref{tab:layers-theory} compares each layer with them.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|X|}
+\hline
+\textbf{Layer} & \textbf{Closest concept} & \textbf{Agreement} & \textbf{Deviation and reason} \\
+\hline
+raw & Extracting step of the staging area, which ``almost always implies a temporary or permanent physical snapshot of data'' \cite{kimball2004etl}; bronze layer, ``raw, unvalidated data'' \cite{databricks_medallion} & Source rows kept as delivered, with load metadata, so that any number can be traced and any batch replayed & Kept permanently and queryable, because late audits and corrections require replays of past batches \\
+\hline
+stg & Cleaning and conforming steps of the staging area \cite{kimball2004etl}; dbt staging models, ``materialized as views'' with a one-to-one relationship to source tables \cite{dbt_structure} & Standardization of identifiers, types, time zones and codes before integration, in views that store no data & Some views look up core dimensions (for example the creator of an impression from \texttt{dim\_video}), which dbt staging avoids; the lookup lets a row be rejected and retried until its video arrives \\
+\hline
+core & Kimball's presentation area: ``dimensional, atomic'' and built on conformed dimensions \cite{kimball2013toolkit}; Inmon's integrated, historical data warehouse level \cite{inmon2005building}; reconciled data \cite{hoffer2019modern}; silver layer for integration, gold layer for the dimensional model \cite{databricks_medallion} & Integrated, historical (SCD Type 2, audit revisions), at the lowest useful grain & Dimensional rather than in third normal form as in the CIF enterprise warehouse \cite{kimball2013toolkit} and the silver layer \cite{databricks_glossary}, because every analysis aggregates over creators, categories and days \\
+\hline
+mart & Dependent data marts loaded from the warehouse \cite{hoffer2019modern}; Inmon's data mart level, of which ``a monthly customer file'' is typical \cite{inmon2005building}; derived data \cite{hoffer2019modern}; gold layer \cite{databricks_medallion} & Subject-specific, summarized data derived only from core & Physical tables frozen per snapshot rather than logical views, because a payout must be reproducible after the core has changed \\
+\hline
+results & Analytic applications that ``upload results back into the operational source systems, ETL system, or presentation area'' \cite{kimball2013toolkit}; derived data that ``can be recalculated but cannot be directly updated'' \cite{inmon2005building} & Calculated from the marts by the models and never updated & A dedicated layer rather than an ad hoc write-back, because the settlement ledger of an approved run is read by the next month's snapshot, so that each decision becomes an input of the next month's data \\
+\hline
+\end{tabularx}
+\caption{Comparison of the warehouse layers with recognized architectures}
+\label{tab:layers-theory}
+\end{table}
+
+In the terms of Hoffer et al., the overall architecture is a data warehouse with \textbf{dependent data marts} loaded by a single integration process \cite{hoffer2019modern}: there is one integrated core from which every mart is derived, which avoids the complex data access of independent marts with separate ETL processes. The core follows Kimball's dimensional design, whereas the existence of one integrated, historical layer below the marts follows Inmon's top-down approach; the design is therefore a hybrid of the two approaches \cite{kimball2013toolkit}. Because the source rows are first loaded into the warehouse and transformed there by SQL, the process is strictly an ELT process \cite{dama2017dmbok}; the report keeps the common name ETL for the batch as a whole.
+
+\paragraph{Why the results are stored in the warehouse.} Model results with one row per creator stay in ClickHouse, because the explanations, the income comparisons and the next month's snapshot join them with the facts; storing them in the application database would require moving millions of rows between the two stores. The status of a run, its approval and the decision log, by contrast, change and need transactions, so they live in PostgreSQL (Section~\ref{sec:stores}).
+
+\subsubsection{The ETL batch}
+\label{sec:etl}
+
+Figure~\ref{fig:etl-flow} shows one batch. A batch runs \textbf{as of} a cut-off instant $\tau$: for month $m$, noon UTC on the third day after the end of the month (for February 2026, 3 March 2026 at 12:00 UTC), when most audits of the month are available. Only operational rows stamped at or before the cut-off are copied; the reference lists of S6 carry no timestamp and are copied in full. The as-of filter matters because operational systems keep changing after month end; it lets the warehouse see the sources exactly as they were at the cut-off, which is the condition for reproducing a payout later.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\linewidth]{diagrams/etl-flow.png}
+\caption{One ETL batch from the six sources through raw, stg and core, and the monthly snapshot}
+\label{fig:etl-flow}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Extract into raw.} Large tables (plays, daily video statistics, impressions, daily impressions and audits) are read incrementally over a look-back window of 60 days before the cut-off, with an anti-join on the natural key and timestamp so that a late row for a past day still arrives and no row is copied twice; the video catalog is read without a look-back limit, because a fact whose video was never copied could never load. Small tables (CRM, Finance, capacity forecasts, reference lists) are copied in full and the copy is skipped when the row count and the sum of row hashes equal those of the latest copy. A batch is therefore idempotent: running it again with the same cut-off copies nothing and changes no core table.
+    \item \textbf{Reference data and dimensions before facts.} The calendar, the category mapping, the creator versions (including graduation versions, Section~\ref{sec:scd}) and the videos are loaded before the facts, so that the dimension version a fact needs exists when the fact arrives.
+    \item \textbf{Facts.} The stg views clean the rows; rows that cannot be cleaned or matched are set aside in the table \texttt{stg\_rejected} (Section~\ref{sec:cleaning}); the others are loaded into the fact tables with their creator version resolved.
+    \item \textbf{Month rebuild.} Every month touched by the batch is recomputed as a whole and swapped in (below).
+    \item \textbf{Reconciliation counts.} For every source table the batch records how many rows were copied, set aside and loaded in \texttt{etl\_batch\_count}; when nothing is lost, raw $=$ core $+$ rejected.
+\end{enumerate}
+
+\paragraph{A month rebuilt as one piece.} ClickHouse does not update rows in place: an insert creates a new data part, and a table of the \texttt{ReplacingMergeTree} family removes older versions of a row only when parts are merged, at an unspecified time \cite{clickhouse_replacing}; a query sees only the latest versions if it reads with \texttt{FINAL} \cite{clickhouse_final}. This suits row-level facts, which carry a version number, but not aggregates: if a late correction raises the views of creator A in April from 1,000 to 1,200, appending the new aggregate leaves both rows, and a reader that does not deduplicate counts 2,200; deleting the month and inserting it again leaves an interval during which the month is empty. The daily creator fact and the monthly Finance fact are therefore partitioned by month, and each touched month is rebuilt in a temporary table of identical structure and exchanged with one \texttt{ALTER TABLE ... REPLACE PARTITION} statement. The ClickHouse documentation states that this operation ``is atomic'' and requires that both tables have the same structure, partition key, sorting key and primary key \cite{clickhouse_partition}; the temporary table is therefore created with \texttt{CREATE TABLE ... AS} the target. A reader sees either the complete old month or the complete new month, never a mixture; the rebuild is also idempotent and removes rows whose key disappeared from the source. The calendar dimensions are swapped atomically with \texttt{EXCHANGE TABLES}, which the Atomic database engine supports \cite{clickhouse_exchange}.
+
+\subsubsection{Cleaning rules and rejected rows}
+\label{sec:cleaning}
+
+The stg views apply the rules of Table~\ref{tab:cleaning}. Each rule exists in one view only, so a change of rule changes every downstream table consistently at the next batch.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|p{0.3\textwidth}|X|}
+\hline
+\textbf{Problem} & \textbf{Example} & \textbf{Rule} \\
+\hline
+Creator identifier & \texttt{123}, \texttt{cr\_000123}, \texttt{CR000123} & Digits padded to six behind \texttt{CR}: \texttt{CR000123} \\
+\hline
+Video identifier & \texttt{V000123456} & Lower case: \texttt{v000123456} \\
+\hline
+Missing creator & S2 impressions & Creator and category taken from \texttt{dim\_video} \\
+\hline
+Time & Epoch ms, Vietnam-time datetimes, \texttt{INT} days, text dates & UTC instants, Vietnam days, \texttt{yyyymm} months \\
+\hline
+Units & Seconds, percent & Milliseconds, ratios in $[0, 1]$ \\
+\hline
+Codes & Gold, ENDED, OK, SUSPICIOUS, BANNED, Nữ & T1, TERMINATED, CLEAN, FLAGGED, SUSPENDED, FEMALE \\
+\hline
+Category & \texttt{101}, \texttt{101\_v2}, \texttt{Tech }, \texttt{zz\_legacy} & Through \texttt{map\_category}; an unknown code becomes GENERAL and is flagged \\
+\hline
+Free text & \texttt{ha noi}, \texttt{ HÀ NỘI}, decomposed Unicode & NFC normalization, trimming, single spaces, lower case, then mapping to a province or country code \\
+\hline
+Sentinel & Birth date \texttt{1900-01-01} & Unknown (\texttt{NULL}) birth year \\
+\hline
+Duplicates & The same \texttt{event\_id} twice & Kept twice in raw, counted once in core \\
+\hline
+Personal data & Name, gender, birth date & Moved to the restricted dimension \texttt{dim\_creator\_pii} \\
+\hline
+\end{tabularx}
+\caption{Cleaning rules of the stg views}
+\label{tab:cleaning}
+\end{table}
+
+A row that a view cannot clean or match is not dropped. It is recorded in \texttt{stg\_rejected} with one of four rules (\texttt{NO\_CREATOR}, \texttt{BAD\_DATE}, \texttt{BAD\_CODE}, \texttt{BAD\_AMOUNT}), a readable reason and the complete raw row as JSON. Every later batch retries the unresolved rows; because the views evaluate their rules against the current core, a play rejected for an unknown video loads as soon as the video's catalog row has arrived. A resolved reject is marked by a new version with \texttt{resolved = true} and is never deleted, so the history of data problems remains auditable.
+
+\begin{theorybox}{screens and the error event schema}
+Kimball describes the quality architecture of a warehouse as ``a set of quality screens that act as diagnostic filters in the back room ETL data flow pipelines''; when a screen fails, it records an error event and chooses to ``halt the process, send the offending data into suspension, or merely tag the data'' \cite{kimball2007dq}. He warns that a suspense file ``is often a poor solution because it is not clear when or if these records will be fixed and reintroduced to the pipeline'' \cite{kimball2007dq}. The stg rules are record-level screens and \texttt{stg\_rejected} combines the error event table with a suspense area. The design answers the warning in two ways: every batch retries the suspended rows automatically, and the quality gate (Section~\ref{sec:gate}) is a batch-level screen that reports the unresolved rows and halts the approval when a failure would make the payout wrong.
+\end{theorybox}
+
+\subsubsection{Star schema}
+\label{sec:star}
+
+The core is a star schema around the central fact \texttt{fact\_creator\_category\_daily} (Figure~\ref{fig:star-schema}). Following the first step of dimensional design, its grain is declared explicitly \cite{kimball2013toolkit}: \textbf{one row per creator version, category and day}. The fact joins three dimensions: \texttt{dim\_creator} (the creator version, SCD Type 2), \texttt{dim\_category} (five categories) and \texttt{dim\_date} (with the month, the holiday and Tết flags and a season index). Its measures (views, qualified views, watch time, impressions, likes, shares, clicks, comments, a completion sum and the number of videos with views) are additive across the three dimensions, except the number of videos with views, which counts video-days when summed over days and is therefore semi-additive; ratios such as the completion ratio are not stored but derived from additive sums, because a ratio cannot be summed \cite{kimball2013techniques}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{diagrams/star-schema.png}
+\caption{Star schema around \texttt{fact\_creator\_category\_daily}}
+\label{fig:star-schema}
+\end{figure}
+
+The other facts follow the same pattern at their own grain: video $\times$ day (\texttt{fact\_video\_daily}, from which the central fact is built), single events (plays and impressions), creator $\times$ day $\times$ audit revision, creator $\times$ month for Finance payouts, month for the fund budget, and month $\times$ surface for the capacity forecast. The same traffic is thus held at three grains: event, day and month. Inmon recommends a dual level of granularity for the detailed level of a warehouse \cite{inmon2005building}; the project adds the event level because the event samples serve analyses (recommender experiments, viewing quality) that the daily level cannot answer.
+
+The schema is a star rather than a snowflake. A snowflake would normalize the creator dimension into tier, province and contract tables and save little space, but it would make every query less intuitive and add joins \cite{kimball2013toolkit}. In the star, ``views by tier'' is one join and one sum:
+
+\begin{lstlisting}[language=SQL, caption={Views by tier: one join and one sum}, label={lst:views-by-tier}]
+SELECT tier, sum(views)
+FROM fact_creator_category_daily
+JOIN dim_creator USING (creator_key)
+WHERE category_id = 'ENT' AND date BETWEEN '2026-02-01' AND '2026-02-28'
+GROUP BY tier
+\end{lstlisting}
+
+A further benefit is that new analyses need no change of schema: the seven additional analyses of the Review page (Tier 1 retention, the new-creator cohort, traffic concentration, viewing quality by device, payout by province and others) run on the existing tables.
+
+\subsubsection{Creator history with SCD Type 2}
+\label{sec:scd}
+
+The CRM overwrites the tier of a creator when it changes, so the previous value is lost. The DSS, however, needs the tier \textbf{at the start of the month}, because protection depends on it, and \textbf{on each day}, to report views by tier correctly. Among the techniques of Kimball and Ross for slowly changing dimensions \cite{kimball2013toolkit}, Type 1 overwrites the attribute and loses history, whereas Type 2 adds a new dimension row with a new surrogate key and validity dates for every change, so that each fact keeps pointing to the version that was valid when it occurred.
+
+\texttt{dim\_creator} is of Type 2. When a tracked attribute changes (tier, contract identifier, type and status, province and country, payout method, deletion flag, primary category), the current row is closed and a new row with a new surrogate key \texttt{creator\_key} and the interval \texttt{[valid\_from, valid\_to)} is added; the open version has \texttt{valid\_to = 2100-01-01} and \texttt{is\_current = true}. Each version also stores the creator's \textbf{segment}: NEW during the first 90 days after joining, then the tier. Because the segment changes on day 90 without any CRM change, the ETL inserts a \textbf{graduation version} on that day. The key of a fact is resolved at load time with an \texttt{ASOF} join that selects the version with the greatest \texttt{valid\_from} on or before the fact's day.
+
+
+Table~\ref{tab:scd2-example} shows creator CR000123, who joined on 1 November 2025 with a Silver contract and was promoted to Gold on 15 February 2026; the CRM itself keeps only the Gold row.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|c|c|c|l|l|X|}
+\hline
+\textbf{Version} & \textbf{Tier} & \textbf{Segment} & \textbf{valid\_from} & \textbf{valid\_to} & \textbf{Origin} \\
+\hline
+1 & T2 & NEW & 2025-11-01 & 2026-01-30 & First load; joined on 1 November \\
+\hline
+2 & T2 & T2 & 2026-01-30 & 2026-02-15 & Graduation on day 90 \\
+\hline
+3 & T1 & T1 & 2026-02-15 & open & CRM change on 15 February \\
+\hline
+\end{tabularx}
+\caption{Versions of creator CR000123 in \texttt{dim\_creator}}
+\label{tab:scd2-example}
+\end{table}
+
+Facts of 1 to 14 February point to version 2 and facts of 15 to 28 February to version 3. The February payout uses the version valid on 1 February, Tier 2, so the creator is \textbf{not protected in February} although the CRM already shows Gold. Without the history, the warehouse would apply the promotion retroactively and grant a floor that the business rules do not grant.
+
+\subsubsection{Paying only checked views: audits as known at the cut-off}
+\label{sec:audit}
+
+Trust \& Safety audits every creator-day for invalid traffic, but an audit completes one to four days after the day it judges, sometimes up to thirteen days later, and about 1\% of audits are revised fifteen days after the first verdict. The payout cannot wait for every audit, must not pay views that may be fraudulent, and must remain reproducible after more audits have arrived. The design resolves this conflict by recording time (Figure~\ref{fig:audit-timeline}), which is the time-variant property of a warehouse in Inmon's definition \cite{inmon2005building}:
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\linewidth]{diagrams/audit-timeline.png}
+\caption{Audits arrive after the traffic they judge; the payout uses only what was known at its cut-off $\tau$}
+\label{fig:audit-timeline}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Every audit revision is kept} in \texttt{fact\_fraud\_audit\_version} with the instant it was recorded. The status of a creator-day \textit{as known at} $\tau$ is the revision with the latest recording instant at or before $\tau$. The table therefore has two time axes, the day judged and the instant of recording, which makes it bitemporal and lets any past state be reconstructed.
+    \item \textbf{Each snapshot fixes} $\tau$ and computes the month's inputs with the audits as known at $\tau$: a day audited clean or flagged pays its net views, qualified views $\times$ (1 $-$ invalid traffic ratio); a day \textbf{without any audit by} $\tau$ is \textbf{held} and paid in a later month; a day with a ban is \textbf{blocked}, and the creator is not eligible for the month. The identity gross $=$ net $+$ invalid $+$ held $+$ blocked holds for every row.
+    \item \textbf{The settlement ledger} records, when a payout run is approved, what was settled for every creator, category and day (\texttt{PAID}, \texttt{HELD}, \texttt{RELEASED}, \texttt{ADJUSTED}), including the gross qualified views at the time of payment.
+    \item \textbf{Held views are released} in a later month once their audit is known.
+    \item \textbf{Audit adjustments} settle days already paid whose audit changed after payment, and are frozen in the snapshot so that a rerun uses the same value.
+\end{enumerate}
+
+For example, creator CR000001 had 2,000 qualified Education views on 29 August, audited clean and paid at 14,520 VND per 1,000 views (an Education rate of 12,100 VND times an engagement bonus of 1.2). A revised audit on 20 September marks the day suspicious with 20\% invalid traffic. At the September cut-off the adjustment is
+\begin{equation*}
+a_i = \frac{2{,}000 \times (1 - 0.20) - 2{,}000}{1{,}000} \times 14{,}520 = -5{,}808 \text{ VND}.
+\end{equation*}
+The first term is what should have been paid, the second what was paid; the difference is converted to VND at the rate of the first payment. A later correction of the view count of 29 August leaves the adjustment unchanged, because the ledger recorded the 2,000 views as they were at payment. When a claw-back exceeds a creator's pay, the payable amount is zero and the negative remainder is carried to the next month.
+
+\subsubsection{The monthly snapshot}
+\label{sec:snapshot}
+
+Freezing a month creates a snapshot: queries build the marts with the audits as known at $\tau$, the quality gate runs, and the application database records the snapshot identifier, $\tau$ and the gate result. Each row of the two creator marts is tagged with its snapshot, so a later batch that corrects the core does not change the inputs of an existing run. In Kimball's classification of fact tables, the marts are \textbf{periodic snapshots}: one row per creator (and category) per month, summarizing the activity of the period \cite{kimball2013toolkit}. They differ from the usual periodic snapshot in one respect: several snapshots of the same month may exist, and each is immutable, because reproducibility of a decision requires that the inputs of an approved run never change. The snapshot is the hand-over point for the Pay decision: the Pay LP reads only the snapshot's marts and last month's approved rates. The Plan LP, which is solved before the month, reads the segment mart of the base month, built from its approved run, and takes the capacity forecast, the number of new creators and the protected creators' mean pay from the core as known at planning time.
+
+\subsubsection{The quality gate}
+\label{sec:gate}
+
+Kimball and Ross require that data be ``ready and quality checked for user consumption'' before it reaches the users \cite{kimball2013toolkit}. The quality gate makes this requirement operational: when a month is frozen, six checks run and are stored in \texttt{mart\_dq\_result} with the measured value, the limit and a status. A check passes when its value is at most its limit; otherwise it takes its severity, WARN or FAIL. A snapshot passes the gate when no check fails, and \textbf{a payout run whose snapshot failed the gate cannot be approved}. Table~\ref{tab:gate} lists the checks with the data quality dimension that each one measures, using the dimensions of the data management body of knowledge \cite{dama2017dmbok,dama_revision}.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|c|p{0.2\textwidth}|X|c|c|p{0.13\textwidth}|}
+\hline
+\textbf{\#} & \textbf{Check} & \textbf{Measured value} & \textbf{Limit} & \textbf{Severity} & \textbf{Dimension} \\
+\hline
+1 & Events without a known creator & Unresolved \texttt{NO\_CREATOR} rows in \texttt{stg\_rejected} & 0 & WARN & Completeness \\
+\hline
+2 & View counts consistent between layers & Failed identities among three: raw daily rows $=$ core rows $+$ rejected; video views $=$ creator views; mart gross $=$ net $+$ invalid $+$ held $+$ blocked & 0 & FAIL & Consistency \\
+\hline
+3 & Unmapped categories & Share of views on videos whose category code was unknown & 2\% & FAIL & Validity \\
+\hline
+4 & Reasonable budget & Failed conditions among three: a Finance budget exists for the month; its reserve is between 0 and 10\%; its fund is within 30\% of last month's fund & 0 & FAIL & Reasonability \\
+\hline
+5 & Pending-audit share & Held qualified views $/$ gross qualified views & 10\% & WARN & Timeliness \\
+\hline
+6 & Duplicate run identifiers & (run, creator) pairs appearing more than once in \texttt{dss\_run\_creator\_payout} & 0 & FAIL & Uniqueness \\
+\hline
+\end{tabularx}
+\caption{The six checks of the quality gate}
+\label{tab:gate}
+\end{table}
+
+The severities follow the consequence of a failure. A failed identity between layers, unmapped categories above 2\%, an implausible budget or duplicate payout lines would make the payout wrong, so they block the approval. Unresolved creators and a pending-audit share above 10\% do not make the payout wrong: the affected views are paid when the missing rows or audits arrive, so the checks only warn the approver that an unusual share of the month is deferred. Section~\ref{sec:eval-limits} discusses two limits of the current checks.
+
+\subsubsection{Two stores for two workloads}
+\label{sec:stores}
+
+The system uses two database systems (Table~\ref{tab:stores}). The warehouse workload consists of large scans and aggregations over event-scale data with append-only loads, for which a column store with compression, monthly partitions and sort keys on creator and date suits best. The application workload consists of few rows whose status changes, approvals that may happen concurrently, and rules that must hold at every instant, for which a relational database with transactions suits best.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|}
+\hline
+ & \textbf{ClickHouse 24.8 (warehouse)} & \textbf{PostgreSQL 16 (application)} \\
+\hline
+Holds & All warehouse layers: 43 tables and 18 views & Users, snapshots, policies, payout runs, plans, decision log: 6 tables \\
+\hline
+Workload & Monthly scans and aggregations; append-only loads & Few rows; changing status; concurrent approvals \\
+\hline
+Features used & Column storage, monthly partitions, \texttt{ReplacingMergeTree}, \texttt{ASOF} joins, database engines over PostgreSQL and MySQL & Transactions, row locks, foreign keys, check constraints, partial unique indexes \\
+\hline
+Trade-off accepted & No efficient in-place update, no multi-row transactions & Unsuited to scanning hundreds of millions of rows \\
+\hline
+\end{tabularx}
+\caption{The two stores}
+\label{tab:stores}
+\end{table}
+
+The decisive argument for the split is governance: only PostgreSQL can guarantee, with a partial unique index inside a transaction, that \textbf{at most one payout run per month is approved}, even when two approvers act at the same instant. The two stores share identifiers only: the application passes the identifiers of the snapshot, the approved runs and plans, and the policy values to the warehouse queries as parameters.

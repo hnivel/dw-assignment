@@ -1,0 +1,85 @@
+\begingroup
+\setcounter{secnumdepth}{0}
+
+\section*{Appendix 1: Teamwork Report}
+\phantomsection
+\addcontentsline{toc}{section}{Appendix 1: Teamwork Report}
+\label{sec:appendix-teamwork}
+
+\subsection*{1.1. Team and Roles}
+
+Team 2 consists of two members. Because the team is small, each member owned complete subsystems end to end (design, implementation, tests, documentation and presentation), and the shared parts were divided so that the workload remained equal.
+
+Table~\ref{tab:members} at the beginning of the report lists the members and their contributions.
+
+\subsection*{1.2. Task Allocation}
+
+Table~\ref{tab:team-tasks} lists the work packages and their owners. Each member's share of the total effort is 50\%.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|c|X|l|}
+\hline
+\textbf{\#} & \textbf{Work package} & \textbf{Owner} \\
+\hline
+1 & Business problem: context, decision makers, conflicts, fairness definition, expected goals & Nguyễn Thái Học \\
+\hline
+2 & Pay LP and Plan LP: formulation, worked examples, baselines B1 and B2 & Nguyễn Thái Học \\
+\hline
+3 & Model management: model directory, versioned policies, run life cycle and approval rules, what-if and sensitivity analysis, goal seeking, rerun & Nguyễn Thái Học \\
+\hline
+4 & User interface pages Plan and Models; tests of the solver and of the modelling functions & Nguyễn Thái Học \\
+\hline
+5 & Data management: source schemas, five-layer warehouse, ETL, cleaning rules and rejected rows, star schema, SCD Type 2, audits as known at the cut-off, quality gate & Lê Phan Khải Vinh \\
+\hline
+6 & World simulator: seeding, monthly simulation, dirty data, Tết surge, fraud and audits, plan response & Lê Phan Khải Vinh \\
+\hline
+7 & User interface pages Recommender, Month data, Payouts and Review; deployment with Docker Compose; tests of the ETL, the warehouse checks and the API flow & Lê Phan Khải Vinh \\
+\hline
+8 & Evaluation on the replayed history; limitations; related work & Lê Phan Khải Vinh \\
+\hline
+9 & Introduction, architecture, conclusion; midterm and final presentations; final report & Both members \\
+\hline
+\end{tabularx}
+\caption{Work packages and owners}
+\label{tab:team-tasks}
+\end{table}
+
+In the final presentation, Nguyễn Thái Học presents the introduction, the business problem, the decision models and the model management subsystem; Lê Phan Khải Vinh presents the data management subsystem, the demonstration of the application, the evaluation and the conclusion.
+
+\subsection*{1.3. Working Method}
+
+The team worked in one Git repository with a single main branch, so that the code, the schema, the documentation, the slides and the report always described the same version of the system. Every design decision that changed the behaviour of the models (for example, the treatment of the audit adjustment inside the budget, or the move of goal seeking from the Plan page to the Payouts page) was recorded in the documentation together with its reason. Every worked example of Section~\ref{sec:models} and Section~\ref{sec:data} was turned into an automated test before the corresponding feature was considered complete, so that the presentation, the report and the application cannot diverge without a failing test.
+
+\subsection*{1.4. Timeline}
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|}
+\hline
+\textbf{Period} & \textbf{Main results} \\
+\hline
+Before November 2026 & Group formation; choice of the domain; business problem definition; midterm presentation \\
+\hline
+1 to 2 November 2026 & Warehouse schema and analysis queries; first complete version of the DSS (sources, ETL, warehouse, models, application) \\
+\hline
+10 to 21 November 2026 & Alignment of the system with the presentation; per-tier stability bands and minimum shares; budget with the reserve carried over, floors on the three-month mean, $d_{\min}$ \\
+\hline
+21 to 27 November 2026 & Final presentation deck; reviews; goal seeking moved to the Payouts page; open gaps of the evaluation \\
+\hline
+27 November to 13 December 2026 & Final report; demonstration video; submission \\
+\hline
+\end{tabularx}
+\caption{Project timeline}
+\label{tab:team-timeline}
+\end{table}
+
+
+\newpage
+\input{contents/appendix-technical}
+
+\endgroup

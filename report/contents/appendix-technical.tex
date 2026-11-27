@@ -1,0 +1,181 @@
+\newpage
+\section*{Appendix 2: Warehouse Table Catalogue}
+\phantomsection
+\addcontentsline{toc}{section}{Appendix 2: Warehouse Table Catalogue}
+\label{appendix:catalogue}
+
+The ClickHouse database \texttt{dw} contains 43 tables and 18 views. Table~\ref{tab:app-catalogue} lists the tables by layer with the purpose of each; Table~\ref{tab:app-views} lists the views. The runnable definitions are in \texttt{dw-schema-ddl.sql}.
+
+{\small
+\renewcommand{\arraystretch}{1.2}
+\begin{longtable}{|l|p{0.33\textwidth}|p{0.45\textwidth}|}
+\hline
+\textbf{Layer} & \textbf{Table} & \textbf{Purpose} \\
+\hline
+\endfirsthead
+\hline
+\textbf{Layer} & \textbf{Table} & \textbf{Purpose} \\
+\hline
+\endhead
+raw & \texttt{raw\_va\_video\_catalog} & S1 video catalog rows \\
+\hline
+raw & \texttt{raw\_va\_play\_events} & S1 sampled play events \\
+\hline
+raw & \texttt{raw\_va\_video\_daily\_stats} & S1 daily statistics per video \\
+\hline
+raw & \texttt{raw\_cd\_impression} & S2 sampled impression events \\
+\hline
+raw & \texttt{raw\_cd\_impression\_daily} & S2 daily impressions and clicks per video \\
+\hline
+raw & \texttt{raw\_cd\_capacity\_forecast} & S2 forecast of next month's impressions per surface \\
+\hline
+raw & \texttt{raw\_ts\_audit\_results} & S3 audit verdicts, every revision \\
+\hline
+raw & \texttt{raw\_crm\_creator} & S4 creator rows (overwritten in the source) \\
+\hline
+raw & \texttt{raw\_crm\_contract} & S4 contract rows with the tier (overwritten in the source) \\
+\hline
+raw & \texttt{raw\_fin\_creator\_payout} & S5 payslips per creator and period \\
+\hline
+raw & \texttt{raw\_fin\_fund\_budget} & S5 monthly fund and reserve \\
+\hline
+raw & \texttt{raw\_ref\_category\_mapping} & S6 mapping of source category codes \\
+\hline
+raw & \texttt{raw\_ref\_holiday\_calendar} & S6 holidays, Tết days and season index \\
+\hline
+raw & \texttt{raw\_ref\_province\_mapping} & S6 province names and codes \\
+\hline
+raw & \texttt{raw\_ref\_country\_mapping} & S6 country names and codes \\
+\hline
+stg & \texttt{stg\_rejected} & Rows that cannot load yet, with rule, reason and raw row; retried by later batches and marked resolved, never deleted \\
+\hline
+core & \texttt{dim\_date} & Calendar day with month, holiday and Tết flags and season index \\
+\hline
+core & \texttt{dim\_month} & Calendar month with bounds, quarter and Tết-month flag \\
+\hline
+core & \texttt{dim\_category} & The five content categories \\
+\hline
+core & \texttt{dim\_creator} & Creator versions (SCD Type 2): tier, segment, contract, location, validity interval, current flag \\
+\hline
+core & \texttt{dim\_creator\_pii} & Restricted personal data of creators \\
+\hline
+core & \texttt{dim\_video} & Videos with creator, category and the flag of an unmapped category code \\
+\hline
+core & \texttt{map\_category} & Source category codes mapped to the five categories \\
+\hline
+core & \texttt{map\_creator\_identity} & Source identifier forms (\texttt{123}, \texttt{cr\_000123}) mapped to the creator code \\
+\hline
+core & \texttt{fact\_play\_event} & Sampled plays, one row per event \\
+\hline
+core & \texttt{fact\_impression\_event} & Sampled impressions, one row per event \\
+\hline
+core & \texttt{fact\_video\_daily} & Video $\times$ day: views, qualified views, watch time, impressions, engagement \\
+\hline
+core & \texttt{fact\_creator\_category\_daily} & Central fact: creator version $\times$ category $\times$ day, partitioned by month \\
+\hline
+core & \texttt{fact\_fraud\_audit\_version} & Creator $\times$ day $\times$ audit revision with the time it was recorded \\
+\hline
+core & \texttt{fact\_finance\_payout\_month} & Creator $\times$ month payouts as recorded by Finance \\
+\hline
+core & \texttt{fact\_fund\_budget\_month} & Fund and reserve ratio per month \\
+\hline
+core & \texttt{fact\_capacity\_forecast\_month} & Month $\times$ surface forecast of impressions \\
+\hline
+mart & \texttt{mart\_creator\_category\_month} & Per snapshot, creator $\times$ category: gross, net, invalid, held, blocked and released qualified views as known at $\tau$ \\
+\hline
+mart & \texttt{mart\_creator\_month} & Per snapshot, creator: tier and segment at month start, eligibility inputs, last pay, mean pay of the last three months, carry-in, frozen audit adjustment \\
+\hline
+mart & \texttt{mart\_segment\_month} & Month $\times$ segment: impressions, watch time and merit, the inputs $L_s$, $w_s$, $p_s$ of the Plan LP \\
+\hline
+mart & \texttt{mart\_dq\_result} & The six quality-gate results of each snapshot \\
+\hline
+results & \texttt{dss\_run\_category\_rpm} & Rate per category of each payout run \\
+\hline
+results & \texttt{dss\_run\_creator\_category} & Engagement bonus, weighted views and merit per run, creator and category \\
+\hline
+results & \texttt{dss\_run\_creator\_payout} & Pay per run and creator: merit, top-up, adjustment, gross, carry-in, net, carry-out \\
+\hline
+results & \texttt{dss\_settlement\_ledger} & What an approved run settled per creator $\times$ category $\times$ day: PAID, HELD, RELEASED, ADJUSTED \\
+\hline
+results & \texttt{dss\_kpi\_result} & KPIs of each payout run, one row per KPI \\
+\hline
+results & \texttt{dss\_exposure\_plan\_segment} & Plan rows per segment: $L_s$, $w_s$, $p_s$, planned impressions $x_s$ and change \\
+\hline
+metadata & \texttt{etl\_batch\_count} & Rows copied (raw), set aside (rejected) and loaded (core) per batch and source table \\
+\hline
+\caption{Tables of the warehouse by layer}
+\label{tab:app-catalogue}
+\end{longtable}
+}
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|}
+\hline
+\textbf{Group} & \textbf{Views} \\
+\hline
+S1 Video Analytics & \texttt{stg\_va\_video\_catalog}, \texttt{stg\_va\_play\_events}, \texttt{stg\_va\_video\_daily\_stats} \\
+\hline
+S2 Content Distribution & \texttt{stg\_cd\_impression}, \texttt{stg\_cd\_impression\_daily}, \texttt{stg\_cd\_capacity\_forecast} \\
+\hline
+S3 Trust \& Safety & \texttt{stg\_ts\_audit\_results} \\
+\hline
+S4 Creator CRM & \texttt{stg\_crm\_creator}, \texttt{stg\_crm\_contract} \\
+\hline
+S5 Finance & \texttt{stg\_fin\_creator\_payout}, \texttt{stg\_fin\_fund\_budget} \\
+\hline
+S6 Reference & \texttt{stg\_ref\_category\_mapping}, \texttt{stg\_ref\_holiday\_calendar}, \texttt{stg\_ref\_province\_mapping}, \texttt{stg\_ref\_country\_mapping} \\
+\hline
+Helpers & \texttt{stg\_crm\_creator\_state} (CRM state of each creator: the creator row and its latest contract), \texttt{stg\_crm\_creator\_change} (creators whose CRM state differs from the current \texttt{dim\_creator} version in a tracked attribute), \texttt{stg\_row\_status} (every stg row with its load status, which feeds \texttt{stg\_rejected} and the batch counts) \\
+\hline
+\end{tabularx}
+\caption{The 18 views of the stg layer: 15 cleaning views and 3 helpers}
+\label{tab:app-views}
+\end{table}
+
+\newpage
+\section*{Appendix 3: Reproduction and Test Commands}
+\phantomsection
+\addcontentsline{toc}{section}{Appendix 3: Reproduction and Test Commands}
+\label{appendix:reproduce}
+
+\textbf{Start and reset.} The stack requires Docker with the Compose plugin. The bootstrap resets the warehouse, the application database and the six source databases, seeds the simulated world and replays the monthly cycle.
+
+\begin{lstlisting}[language=bash, caption={Start the stack and replay the history}, label={lst:app-repro}]
+docker compose up -d --build --wait
+docker compose exec be python -m app.bootstrap
+# Options: --creators 2000 (default), --start 2026-01 (first month, YYYY-MM),
+#          --months 6 (horizon), --history 5 (months replayed, approved and paid)
+docker compose down        # stop; the data stays in the named volumes
+\end{lstlisting}
+
+The user interface is then available at \texttt{http://localhost:18080} and the interactive API documentation at \texttt{http://localhost:18000/docs}.
+
+\textbf{Unit tests.} The solvers on the hand-solved examples and the consistency of the SQL files with the schema document are tested on the host; the integration tests are skipped unless \texttt{DSS\_INTEGRATION=1} is set.
+
+\begin{lstlisting}[language=bash, caption={Unit tests}, label={lst:app-unit}]
+cd be && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest -q tests
+\end{lstlisting}
+
+\textbf{Integration tests.} The tests of the sources, the ETL, the warehouse queries, the simulator and the API flow need the running stack. They run in a container of the backend image on the compose network, one file at a time, because the test files share the ClickHouse source databases \texttt{src\_*}.
+
+\begin{lstlisting}[language=bash, caption={Integration tests, one file at a time}, label={lst:app-integration}]
+docker compose build be -q
+docker run --rm --network creator-dss_default \
+  -e DSS_INTEGRATION=1 -e CH_HOST=clickhouse -e PG_HOST=postgres -e PG_USER=dss -e PG_DATABASE=dss \
+  -e MYSQL_HOST=mysql -e MYSQL_USER=root -e SCHEMA_DIR=/srv/schema \
+  -v "$PWD/be/app:/srv/app" -v "$PWD/be/tests:/srv/tests" -v "$PWD:/srv/schema" -w /srv \
+  creator-dss-be python -m pytest -q tests/test_etl.py
+\end{lstlisting}
+
+The same command is repeated with the other integration test files:
+\begin{itemize}
+    \item \texttt{tests/test\_sources.py},
+    \item \texttt{tests/test\_warehouse\_checks.py},
+    \item \texttt{tests/test\_world.py},
+    \item \texttt{tests/test\_api\_flow.py}.
+\end{itemize}
+The last file resets the demonstration databases, because it runs a small bootstrap; the bootstrap must therefore be run again afterwards.

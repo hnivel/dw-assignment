@@ -1,0 +1,391 @@
+\section{Application Development}
+\label{sec:app}
+
+This section describes how the solution of Section~\ref{sec:solution} was built into a running application: the development process, the technology stack, the implementation of the data management and model management subsystems, the application database that governs approvals, the world simulator that replaces the real platform, the user interface, and the programming interface that connects them.
+
+\subsection{Development Process}
+\label{sec:app-process}
+
+Stair and Reynolds describe the systems development life cycle (SDLC) as a sequence of investigation, analysis, design, implementation, and maintenance and review, whose steps may return to earlier ones, and note that rapid application development is best suited for decision support and management information systems, with a much higher participation of users \cite{stair2010principles}. Because the requirements of this DSS became precise only when the decision makers used a first version, the team followed an iterative, prototype-driven process instead of a linear one. Each increment produced a version that ran end to end, from the sources to the user interface, and was refined when its use revealed a gap.
+
+Table~\ref{tab:app-increments} lists the main increments recorded in the Git history of the project. All work was committed to one repository on the main branch, with one short-lived branch merged through a pull request, so that the warehouse schema, the SQL, the solvers, the user interface and the documentation always describe the same version.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|}
+\hline
+\textbf{Date} & \textbf{Increment} \\
+\hline
+1 November 2026 & Repository and the SQL queries for payout analysis and reporting \\
+\hline
+2 November 2026 & First complete version (MVP): six sources, warehouse, ETL, Pay LP, approval workflow and user interface \\
+\hline
+10 November 2026 & Alignment with the presentation: warehouse schema 1.3, Plan LP, baselines and worked examples \\
+\hline
+26 November 2026 & Goal seeking moved from the Plan page to the Payouts page, where the trade-off between budget, floors and rates is decided \\
+\hline
+\end{tabularx}
+\caption{Main development increments from the Git history}
+\label{tab:app-increments}
+\end{table}
+
+Two design decisions were fixed early and recorded with their reasons, because each of them shapes several components:
+\begin{itemize}
+    \item \textbf{D1, heterogeneous sources.} Three sources run on PostgreSQL and three on MySQL. The heterogeneity of engines, naming conventions, types and time zones is part of the data management problem that the system must demonstrate.
+    \item \textbf{D2, month-by-month simulation.} The world simulator writes one month at a time, after that month's plan has been approved, so that the traffic of each segment can follow the plan and the warehouse sees the sources as they were at each cut-off.
+\end{itemize}
+
+The hand-solved examples of the decision models (Sections~\ref{sec:pay-example} and~\ref{sec:plan-example}) were encoded as automated tests, together with the worked examples of the data management subsystem (the SCD Type 2 versions of one creator, the held and released views, the $-5{,}808$ VND audit adjustment). An increment was accepted only when it reproduced those numbers; the test suite is evaluated in Section~\ref{sec:eval-tests}.
+
+\subsection{Technology Stack and Deployment}
+\label{sec:app-stack}
+
+The application runs as five containers defined in one Docker Compose file (Table~\ref{tab:app-containers}). The three database services have health checks, and the backend starts only when all three are healthy; data is kept in three named volumes.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|l|l|X|}
+\hline
+\textbf{Service} & \textbf{Image} & \textbf{Port} & \textbf{Role} \\
+\hline
+\texttt{clickhouse} & \texttt{clickhouse-server:24.8} & 18123 & Warehouse database \texttt{dw}; reads the six sources through its PostgreSQL and MySQL database engines \\
+\hline
+\texttt{postgres} & \texttt{postgres:16-alpine} & 15432 & Application database \texttt{dss}, and the sources \texttt{video\_analytics}, \texttt{trust\_safety}, \texttt{reference} \\
+\hline
+\texttt{mysql} & \texttt{mysql:8.0} & 13306 & Sources \texttt{content\_distribution}, \texttt{creator\_crm}, \texttt{finance} \\
+\hline
+\texttt{be} & Python 3.12 (built) & 18000 & HTTP API, ETL, solvers, simulator and bootstrap \\
+\hline
+\texttt{fe} & Node 20 build, nginx 1.27 & 18080 & Static user interface; nginx forwards \texttt{/api/} to the backend \\
+\hline
+\end{tabularx}
+\caption{Containers of the application}
+\label{tab:app-containers}
+\end{table}
+
+The reasons for the two database systems of the warehouse and of the application are given in Table~\ref{tab:stores}; Table~\ref{tab:app-tech} states the reason for each of the remaining technologies.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|l|X|}
+\hline
+\textbf{Part} & \textbf{Technology} & \textbf{Reason} \\
+\hline
+Sources & PostgreSQL 16, MySQL 8.0 & Two engines reproduce the heterogeneity of real operational systems (decision D1) \\
+\hline
+Backend & Python 3.12, FastAPI, Uvicorn & One language for the ETL orchestration, the solvers and the API; FastAPI validates requests and documents the endpoints \\
+\hline
+Solver & SciPy \texttt{linprog} with HiGHS & HiGHS solvers (dual revised simplex or interior point, chosen automatically) \cite{virtanen2020scipy,huangfu2018highs}; each LP of this size solves in milliseconds \\
+\hline
+Database clients & clickhouse-connect, psycopg 3, PyMySQL & Parameterized queries for each of the three engines \\
+\hline
+User interface & React 19, Vite, Ant Design 5, Recharts & Component library for tables and forms, and charts for the what-if curves and rate comparisons \\
+\hline
+Web server & nginx 1.27 & Serves the static interface and forwards API calls with a 300-second read timeout, which covers a full ETL batch \\
+\hline
+\end{tabularx}
+\caption{Technologies and the reason for each choice}
+\label{tab:app-tech}
+\end{table}
+
+Deployment requires only Docker with the Compose plugin: one command builds and starts the stack, and a second one, the bootstrap, resets the warehouse, the application database and the six sources, seeds the simulated world and replays January to May 2026 through the full monthly cycle in about 75 seconds on the development machine; June 2026 is left open for a demonstration by hand. \hyperref[appendix:reproduce]{Appendix~3} gives the commands.
+
+The backend reads its connections from separate environment variables (host, port, user, password and database, with the prefixes \texttt{CH\_}, \texttt{PG\_} and \texttt{MYSQL\_}, and \texttt{SCHEMA\_DIR}) rather than from connection strings, so that credentials are never written into the code or the configuration files. The provided compose file is intended for a local demonstration only; Section~\ref{sec:eval-limits} discusses the security implications.
+
+\subsection{Implementation of the Data Management Subsystem}
+\label{sec:app-data}
+
+\subsubsection{Code Organization}
+
+The data management subsystem is implemented as SQL files executed by a small Python orchestrator (Table~\ref{tab:app-data-code}). Keeping the transformations in SQL lets ClickHouse execute them where the data resides, and keeps every cleaning rule and every mart definition readable in one place.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|}
+\hline
+\textbf{Code} & \textbf{Responsibility} \\
+\hline
+\texttt{be/app/sources.py} & Attaches each source as a ClickHouse database \texttt{src\_<database>} through the PostgreSQL or MySQL database engine, recreated at the start of every batch \\
+\hline
+\texttt{be/app/etl.py} & Runs one batch as of a cut-off: the load steps \texttt{extract}, \texttt{reference}, \texttt{creator\_scd2} (preceded and followed by \texttt{creator\_graduation}), \texttt{video} and \texttt{facts}; then the rebuild of every touched month, the Finance month rebuild, the finance facts, the rejects and the row counts \\
+\hline
+\texttt{be/app/etl\_sql/} & Eleven SQL files, one per step, with ClickHouse query parameters such as \texttt{\{batch\_id:String\}} \\
+\hline
+\texttt{dw-schema-ddl.sql} & The 43 tables and 18 views of the warehouse \\
+\hline
+\texttt{be/app/sql/} & Queries Q1 to Q15 (marts, solver inputs, KPIs, comparisons, explanation, quality gate, plan baseline, review) and X1 to X6 (additional analyses); a unit test checks that they are identical to the queries specified in the schema document \\
+\hline
+\texttt{be/app/snapshot.py} & Freezes a month: runs Q1 and Q2 (marts as known at $\tau$, with the frozen audit adjustment) and Q9 (quality gate), and records the snapshot with \texttt{dq\_passed} in the application database \\
+\hline
+\end{tabularx}
+\caption{Code of the data management subsystem}
+\label{tab:app-data-code}
+\end{table}
+
+Every value passes into the SQL as a typed query parameter instead of being concatenated into the statement text. This prevents malformed values from changing a statement and lets the same file serve every batch and every month.
+
+\subsubsection{ClickHouse Features Used}
+
+The design reasons for the following features are given in Section~\ref{sec:etl}; this subsection shows how they are implemented.
+
+\begin{itemize}
+    \item \textbf{New versions instead of updates.} Tables that receive corrections use the engine \texttt{Replacing\-MergeTree} with a version column, and readers that need the latest version query them with \texttt{FINAL} or select it with \texttt{argMax} \cite{clickhouse_replacing}.
+    \item \textbf{Version resolution with \texttt{ASOF} joins.} Each fact receives, when it is loaded, the surrogate key of the creator version valid on its day (Listing~\ref{lst:app-asof}).
+    \item \textbf{Monthly partitions replaced as a whole.} The central fact is partitioned by month and sorted by creator key, category and date; each touched month is recomputed in a temporary table of the same structure and swapped in with one \texttt{REPLACE PARTITION} statement (Listing~\ref{lst:app-replace}) \cite{clickhouse_partition}.
+\end{itemize}
+
+\begin{lstlisting}[language=SQL, caption={Version resolution of the daily video fact (\texttt{etl\_sql/facts.sql}, excerpt)}, label={lst:app-asof}]
+-- ...
+INNER JOIN (SELECT video_id, creator_id, category_id FROM dim_video FINAL) AS v ON v.video_id = d.video_id
+ASOF LEFT JOIN (SELECT creator_id, valid_from, creator_key FROM dim_creator FINAL) AS k
+    ON k.creator_id = v.creator_id AND d.date >= k.valid_from
+SETTINGS join_use_nulls = 0;
+\end{lstlisting}
+
+\begin{lstlisting}[language=SQL, caption={Month rebuild of the central fact (\texttt{etl\_sql/creator\_category\_month.sql})}, label={lst:app-replace}]
+DROP TABLE IF EXISTS tmp_fact_creator_category_daily;
+
+CREATE TABLE tmp_fact_creator_category_daily AS fact_creator_category_daily;
+
+-- The month's video days summed per creator version, category and day.
+INSERT INTO tmp_fact_creator_category_daily
+SELECT creator_key, category_id, date, sum(views), sum(qualified_views), sum(watch_time), sum(impressions),
+       sum(likes), sum(shares), sum(completion_sum), countIf(views > 0), sum(clicks), sum(comments),
+       {batch_id:String}, now64(3), toUnixTimestamp64Milli(now64(3))
+FROM fact_video_daily FINAL
+WHERE toYYYYMM(date) = {month:UInt32}
+GROUP BY creator_key, category_id, date;
+
+ALTER TABLE fact_creator_category_daily REPLACE PARTITION {month:UInt32} FROM tmp_fact_creator_category_daily;
+
+DROP TABLE tmp_fact_creator_category_daily;
+\end{lstlisting}
+
+Each batch receives an identifier \texttt{ETL-<yyyymmddhhmm>-<n>} derived from its cut-off, and its reconciliation counts are written to \texttt{etl\_batch\_count}.
+
+\subsubsection{The Quality Gate as One Query}
+
+The six checks of the quality gate (Section~\ref{sec:gate}) are computed by a single query that inserts one row per check into \texttt{mart\_dq\_result}, with one \texttt{UNION ALL} branch per check. A check passes when its measured value is at most its threshold; otherwise it takes its severity. Listing~\ref{lst:app-gate} shows the outer query and two branches.
+
+\begin{lstlisting}[language=SQL, caption={Quality gate, outer query and two checks (\texttt{sql/Q09-quality-gate.sql}, excerpt)}, label={lst:app-gate}]
+INSERT INTO mart_dq_result
+    (check_date, checked_at, snapshot_id, check_id, check_name, target_table, metric_value, threshold, status, details)
+SELECT today(), now64(3), {snapshot_id:String}, check_id, check_name, target_table, value, threshold,
+       if(value > threshold, severity, 'PASS'), details
+FROM
+(
+    -- ...
+    SELECT 'DQ_PENDING', 'Pending-audit share over 10%', 'mart_creator_category_month',
+           toFloat64(sum(held_qviews)) / greatest(sum(gross_qviews), 1), 0.10, 'WARN', ''
+    FROM mart_creator_category_month FINAL
+    WHERE snapshot_id = {snapshot_id:String}
+    UNION ALL
+    SELECT 'DQ_RUN_DUPLICATE', 'Duplicate run ids', 'dss_run_creator_payout', toFloat64(count()), 0.0, 'FAIL', ''
+    FROM (SELECT run_id, creator_id FROM dss_run_creator_payout GROUP BY run_id, creator_id HAVING count() > 1)
+);
+\end{lstlisting}
+
+The snapshot module reads the six results back, sets \texttt{dq\_passed} to true when no check has the status \texttt{FAIL}, and stores both in \texttt{input\_snapshot}. Because the gate is evaluated once per snapshot and its result is stored, the approval step only reads a flag and never repeats the checks.
+
+\subsection{Implementation of the Model Management Subsystem}
+\label{sec:app-models}
+
+\subsubsection{Solvers}
+
+The two linear programs are pure functions in \texttt{be/app/solver.py}: they receive numbers and return a solution, without any database access. This separation allows the unit tests to run the solvers directly on the hand-solved examples, and allows the same functions to serve a payout run, a rerun, a what-if sweep and a goal-seeking search.
+
+\texttt{solve\_pay} builds the Pay LP in matrix form for \texttt{scipy.optimize.linprog} with the HiGHS method. The decision vector contains one rate $r_c$ per category and one top-up $u_i$ per protected creator. The budget equality is one row; each protected creator adds one floor row; the Education rule adds the row $\mu\, r_{\mathrm{GEN}} - r_{\mathrm{EDU}} \le 0$; the minimum rate and the non-negative top-ups are variable bounds. Stage 1 minimizes $\sum_i u_i$. When stage 1 is infeasible, for example when the budget cannot cover the minimum rates, the function returns the status \texttt{INFEASIBLE}; the run is stored without results and cannot be approved. Stage 2 adds the variable $\delta$, two rows per category for $|r_c - q_c| \le \delta\, q_c$, and the row $\sum_i u_i \le (1+\varepsilon)\,U^{*}$ with a numerical slack of $10^{-6} \cdot \max(U^{*}, 1)$ VND. Its objective is $\delta$ plus a cost of $10^{-12}$ on each $u_i$, which prevents the solver from spending the top-up tolerance without reason. If stage 2 fails numerically, the stage-1 solution is kept.
+
+\texttt{solve\_plan} builds the Plan LP over the four segments. Before solving, it computes the lower bound $\max(\psi_s L_s, \sigma_s T)$ of each established tier and reports infeasibility immediately when a lower bound exceeds the upper band $\upsilon_s L_s$. The functions \texttt{new\_share\_max} and \texttt{forecast\_topup} compute $s_{\mathrm{new}}^{\max}$ and the forecast top-up that the Plan page reports.
+
+\subsubsection{Payout Runs}
+
+\texttt{payout.create\_runs} loads the inputs of one snapshot and one policy version once, refuses the calculation when the sum of the floors $\sum_i F_i$ exceeds the budget, and then executes the three scenarios on exactly the same data in the order \texttt{DSS\_LP} (the Pay LP), \texttt{B2\_UNIFORM} (B2 same cut for all) and \texttt{B1\_KEEP\_RPM} (B1 keep rates). Each scenario becomes a row of \texttt{payout\_run} with its solver status, the stage-1 optimum $U^{*}$, the largest rate change $\delta$, the total audit adjustment, the budget, the reserve carried in and the solve time; its per-creator results go to the warehouse under the run identifier.
+
+The LP works with real numbers, whereas creators are paid in whole VND. The function that computes the pay amounts adds each creator's merit, top-up and adjustment; when the solver result lies less than 0.01 VND below a protected creator's floor, it sets the pay to the floor, because solver precision would otherwise appear as a floor violation. The amounts are then rounded with the largest remainder method (Listing~\ref{lst:app-round}): all amounts are rounded down, and the remaining VND are given one by one to the creators with the largest fractional parts. For the Pay LP and B2 same cut for all, the rounded amounts therefore sum to the rounded budget exactly, while B1 keep rates keeps its own total.
+
+\begin{lstlisting}[language=Python, caption={Largest remainder rounding (\texttt{be/app/solver.py})}, label={lst:app-round}]
+def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
+    """Round to whole VND so the rounded amounts sum to target, giving leftover VND to the largest fractions."""
+    floors = {k: math.floor(v) for k, v in amounts.items()}
+    leftover = target - sum(floors.values())
+    by_fraction = sorted(amounts, key=lambda k: amounts[k] - floors[k], reverse=True)
+    for k in by_fraction[:max(leftover, 0)]:
+        floors[k] += 1
+    return floors
+\end{lstlisting}
+
+When Finance pays an approved run, \texttt{payout.pay} replaces the rows of the period in the Finance source table \texttt{creator\_payout} with one row per creator (gross amount, top-up, adjustment, personal income tax withheld at 10\% on net amounts of 2,000,000 VND or more, net amount, payment date as text \texttt{dd/MM/yyyy}, and the run identifier), and moves the run to \texttt{PAID}. The next ETL batch loads these rows into \texttt{fact\_finance\_payout\_month}, where they become next month's last pay and the base of next month's floors; the decision is thereby returned to the operational system that executes it.
+
+\subsubsection{What-If, Goal Seeking and Rerun}
+
+\texttt{be/app/modeling.py} implements the analyses on top of the solvers. The what-if sweep solves the Plan LP for every pair of a grid of $s_{\mathrm{new}}$ and $\psi$ values, and the budget sweep solves it for a range of budgets. Both goal-seeking questions use bisection: \texttt{seek\_floor\_ratio} searches the floor ratio in $[0, 1]$ to a tolerance of $10^{-4}$, and \texttt{seek\_budget\_for\_rate\_cut} searches the budget in $[0, 2B_t]$ until the interval is narrower than $10^{-4} B_t$, returning no answer when even $2B_t$ does not suffice. \texttt{payout.rerun} solves a stored run again from its snapshot and policy version without saving anything and compares the pay of every creator with the stored result.
+
+\subsection{Application Database and Approval Workflow}
+\label{sec:app-appdb}
+
+The application database holds the records that people create, change and approve, in six tables (Figure~\ref{fig:app-er}): \texttt{app\_user} (the three demonstration users and their roles), \texttt{input\_snapshot} (the frozen months with $\tau$ and the gate result), \texttt{policy} (immutable parameter versions), \texttt{payout\_run}, \texttt{exposure\_plan} and \texttt{decision\_log} (an append-only history of status changes).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{diagrams/app-er.png}
+    \caption{Entity-relationship diagram of the application database}
+    \label{fig:app-er}
+\end{figure}
+
+The approval rules are enforced by the database itself where possible, so that they hold even when two users act at the same instant (Listing~\ref{lst:app-constraints}). The partial unique index allows at most one approved (or paid) payout run per month, the check constraint forbids a user to decide on an item that the same user created, and the foreign key on \texttt{(policy\_id, policy\_version)} ties every run and plan to the exact parameters that produced it. The \texttt{distributable\_vnd} column of \texttt{policy} is generated from the fund and the reserve ratio, so it cannot disagree with them.
+
+\begin{lstlisting}[language=SQL, caption={Approval constraints of \texttt{payout\_run} (\texttt{dss-app-schema.sql}, excerpt)}, label={lst:app-constraints}]
+CREATE TABLE payout_run (
+    -- ...
+    FOREIGN KEY (policy_id, policy_version) REFERENCES policy,
+    CHECK (decided_by IS NULL OR decided_by <> created_by),
+    CHECK ((status = 'PAID') = (paid_by IS NOT NULL))
+);
+CREATE UNIQUE INDEX one_approved_payout_run_per_month ON payout_run (month_key) WHERE status IN ('APPROVED', 'PAID');
+\end{lstlisting}
+
+\texttt{workflow.change\_status} implements the transitions of Figure~\ref{fig:lifecycle}. It locks the item with \texttt{SELECT ... FOR UPDATE}, checks the role and the current status, refuses the approval of an infeasible result or of a payout run whose snapshot failed the gate, updates the status and appends a row to \texttt{decision\_log}, all in one transaction. When a payout run is approved, the settlement ledger is written in the same request. Rule violations are returned as HTTP status codes: 403 for a wrong role or a decision on one's own item, 409 for a wrong status (including a submission by someone other than the preparer), an infeasible result, a failed gate or a second approval in the month (a violation of the unique index is translated into this code), 404 for an unknown item, and 401 for an unknown user.
+
+\subsection{World Simulator}
+\label{sec:app-sim}
+
+No real platform data was available to the team, and real creator payouts could not be used for privacy and confidentiality reasons. A world simulator (\texttt{be/app/world.py}) therefore simulates the platform and its recommender. It is not part of the DSS: it writes only into the six source databases, with the timestamps that the operational systems would give the rows, and the ETL reads the sources as it would read real ones.
+
+\textbf{Seeding.} The simulator creates 2,000 creators by default, joined between June 2024 and the first month, with a tier mix of 7\% Gold (Tier 1), 25\% Silver (Tier 2) and 68\% Bronze (Tier 3), category mappings, the holiday calendar, the provinces and countries, a Finance budget of 5,000,000,000 VND with a reserve of 4\% for every month, and the first capacity forecast.
+
+\textbf{One month.} For each month, new creators join (a Poisson number with a mean of 5\% of the active creators), 3\% of the active creators other than the month's joiners change tier through an in-place update of the CRM contract row, every active creator uploads videos according to the tier, and every video collects views for 21 days with a decay, a noise factor and the seasonal effect. Plays and impressions are written as samples for about 10\% of creators, while the daily statistics and daily impressions are complete. At the end of the month, Content Distribution publishes the capacity forecast of the next month, split over four surfaces.
+
+\textbf{Dirty data.} The defects are chosen so that every cleaning rule of the ETL is exercised: three identifier forms for one creator, upper-case video identifiers in S2, legacy and inconsistent category codes (0.5\% of uploads carry an unmapped code), decomposed Unicode and extra spaces in the reference data, free-text locations, the sentinel birth date \texttt{1900-01-01}, duplicate play events, overwritten CRM and Finance rows, and three catalog rows per month that arrive after the cut-off.
+
+\textbf{Tết.} The holiday calendar marks the five Tết days from 16 February 2026 with a season index of 1.80. Between 10 and 25 February the daily views of every video are multiplied by a category factor: Entertainment 1.8, Music 1.5, General 1.3, Education and Technology 1.0. This surge creates the February conflict between the budget and the floors, and it raises the February capacity forecast about 30\% above January's impressions.
+
+\textbf{Fraud and audits.} 3\% of creators are fraudulent and triple their views on a quarter of their days. Trust \& Safety audits every creator-day with views; the first revision is recorded 24 to 96 hours after the day for 90\% of creator-days and four to thirteen days after it for the other 10\%, and 1\% of audits receive a second revision fifteen days later. Because the cut-off lies three days after month end, the audits of the last days of a month are usually missing at the payout, which exercises the held views and the audit adjustments.
+
+\textbf{Plan response.} When a plan is approved, the impressions of each segment are multiplied by $m_s = x_s / O_s$, where $O_s$ is the organic impressions of the segment, and its views by $m_s^{\alpha_s}$ with $\alpha_{\mathrm{NEW}} = 0.6$, $\alpha_{T3} = 0.75$, $\alpha_{T2} = 0.8$ and $\alpha_{T1} = 0.9$. Views therefore grow more slowly than impressions; the Plan LP, which assumes a proportional response, is thereby tested against a world that saturates.
+
+\textbf{Determinism.} Every random draw comes from a generator seeded with a fixed seed, the month and a named stream, and traits that must persist (whether a creator is fraudulent or sampled) come from a stable hash of the creator. Simulating the same month twice gives identical sources, so the bootstrap always produces the same history and the figures of this report can be reproduced. On the development machine, one simulated month takes about 9 seconds and one ETL batch 3 to 4 seconds at the demonstration size.
+
+\subsection{User Interface}
+\label{sec:app-ui}
+
+The user interface is a single-page React application that implements the design of Section~\ref{sec:dialog}: one page per step of the monthly cycle (\emph{Plan}, \emph{Recommender}, \emph{Pay} with \emph{Month data} and \emph{Payouts}, \emph{Review}) and a \emph{Models} page, with a month selector, status indicators of the month and a user selector always visible. The three demonstration users are Lan (Analyst), Minh (Approver) and Hoa (Finance). This subsection presents the pages that carry the decision; the figures they show are evaluated in Section~\ref{sec:eval}.
+
+\subsubsection{Plan}
+
+The Plan page prepares the traffic decision. Its indicators show the capacity forecast $T$, the hard limit $s_{\mathrm{new}}^{\max}$, the minimum share for new creators derived from $d_{\min}$, and the forecast top-up; below them, the analyst edits the policy of the month and saves it as a new version. The plan result lists the planned impressions and their change per segment, and the two what-if curves show the watch time against the new-creator share, with the policy value and the limit marked, and against the budget, whose slope is the shadow price of the budget (Figure~\ref{fig:ui-plan-may-result}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{ui/plan-may-result.png}
+    \caption{Plan page, May 2026: approved plan and what-if curves}
+    \label{fig:ui-plan-may-result}
+\end{figure}
+
+The page also explains an infeasible plan (Figure~\ref{fig:ui-plan-feb}). In February 2026 the limit $s_{\mathrm{new}}^{\max}$ is far above the required share, so the stability bands are not the cause; the notice states the actual cause, namely that paying for the forecast traffic at last month's rates would exceed the budget.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{ui/plan-feb.png}
+    \caption{Plan page, February 2026: an infeasible plan and its reason}
+    \label{fig:ui-plan-feb}
+\end{figure}
+
+\subsubsection{Recommender and Month Data}
+
+During the month, the Recommender page shows the approved plan that the feed serves; in the demonstration, the analyst's \emph{Run the month} button simulates the month and writes it into the six sources. After month close, the analyst loads the month from the sources and freezes it on the Month data page, which shows the cut-off, the gate result and the six checks with their measured values and limits (Figure~\ref{fig:ui-pay-data-gate}). The lower part of the page lists the rows set aside per source and reason, and for every source table the rows received, set aside and accepted.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{ui/pay-data-gate.png}
+    \caption{Month data page, May 2026: the quality gate}
+    \label{fig:ui-pay-data-gate}
+\end{figure}
+
+\subsubsection{Payouts}
+
+The Payouts page supports the payout decision. Its indicators summarize the Pay LP run (budget used, protected creators below the floor, share paid on views, status), followed by the read-only policy and the three scenarios with their status and actions. The comparison marks every broken rule in red, and the bar chart compares the rate per category of each scenario with last month's rate (Figure~\ref{fig:ui-payouts-compare}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{ui/payouts-compare.png}
+    \caption{Payouts page, February 2026: comparison of the scenarios and rates per category}
+    \label{fig:ui-payouts-compare}
+\end{figure}
+
+The goal-seeking panel answers the two backward questions of Section~\ref{sec:modelmgmt} on the frozen data of the month (Figure~\ref{fig:ui-goal-seeking}). The answers inform the decision; to apply one, the analyst changes the policy and calculates the payouts again.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{ui/goal-seeking.png}
+    \caption{Payouts page, February 2026: goal seeking}
+    \label{fig:ui-goal-seeking}
+\end{figure}
+
+Every payout can be explained. Selecting a creator opens the decomposition of the payout into the amount earned on views, the top-up and the fraud correction, and, per category, the qualified views, the views removed as fraud, the views held for pending audits, the views released from earlier months, the average completion and the engagement bonus (Figure~\ref{fig:ui-explain}). Such an explanation allows the approver to answer a creator's question about a payout from the same data that produced it. A further table shows, per scenario and tier, the median change of pay against last month, the change of the worst 10\% of creators and the number below the floor.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{ui/explain.png}
+    \caption{Explanation of one payout, February 2026}
+    \label{fig:ui-explain}
+\end{figure}
+
+\subsubsection{Review and Models}
+
+The Review page compares the approved plan with what the month delivered and what the creators were paid, per segment, and a selector offers further analyses such as traffic concentration, Tier 1 retention and the new-creator cohort (Figure~\ref{fig:ui-review}). The Models page presents the model base and directory, the policy versions of the month, the run registry with a button to reproduce each run, and the decision log.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.7\linewidth]{ui/review.png}
+    \caption{Review page, May 2026: plan against actual}
+    \label{fig:ui-review}
+\end{figure}
+
+\subsection{Application Programming Interface}
+\label{sec:app-api}
+
+The FastAPI backend (\texttt{be/app/main.py}) exposes 29 endpoints that connect the user interface to the two subsystems. The selected user is sent in the \texttt{X-User} header, and each endpoint that changes data checks the user's role. Responses are JSON documents, and rule violations are returned as the HTTP status codes of Section~\ref{sec:app-appdb}; the interactive documentation is served at \texttt{/docs}. Table~\ref{tab:app-api} lists the endpoints of the monthly cycle.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|p{0.4\textwidth}|l|X|}
+\hline
+\textbf{Step} & \textbf{Method and path} & \textbf{Role} & \textbf{Purpose} \\
+\hline
+Plan & \texttt{POST /api/exposure/plans} & Analyst & Calculate a plan from a policy version \\
+\hline
+Plan & \texttt{POST /api/exposure/sweep} & any & What-if sweep over $s_{\mathrm{new}}$ and $\psi$ \\
+\hline
+Recommender & \texttt{POST /api/world/\allowbreak\{month\_key\}/\allowbreak simulate} & Analyst & Run the month in the simulated world \\
+\hline
+Pay & \texttt{POST /api/etl/\{month\_key\}} & Analyst & Load the sources as of the cut-off \\
+\hline
+Pay & \texttt{POST /api/snapshots} & Analyst & Freeze the month and run the quality gate \\
+\hline
+Pay & \texttt{POST /api/runs} & Analyst & Calculate the three payout scenarios \\
+\hline
+Pay & \texttt{POST /api/runs/\allowbreak\{run\_id\}/\allowbreak seek-floor} & any & Goal-seek the highest floor within a top-up limit \\
+\hline
+Pay & \texttt{POST /api/decisions/\allowbreak\{object\_type\}/\allowbreak\{object\_id\}/\allowbreak\{action\}} & per action & Submit, approve or reject a run or a plan \\
+\hline
+Pay & \texttt{POST /api/runs/\allowbreak\{run\_id\}/\allowbreak pay} & Finance & Pay an approved run \\
+\hline
+Review & \texttt{GET /api/exposure/\allowbreak\{month\_key\}/\allowbreak review} & any & Plan against actual \\
+\hline
+Models & \texttt{POST /api/runs/\allowbreak\{run\_id\}/\allowbreak rerun} & any & Recompute a run and compare it with the stored result \\
+\hline
+\end{tabularx}
+\caption{Main endpoints of the monthly cycle}
+\label{tab:app-api}
+\end{table}

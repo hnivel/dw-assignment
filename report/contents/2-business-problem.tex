@@ -1,0 +1,242 @@
+\section{Business Problem Definition}
+\label{sec:problem}
+
+This section defines the business problem with the three aspects required by the project description: the context in the organization, the decision makers, and the expected goals. It then characterizes the decision with the frameworks of the course, because the type of decision determines the type of support that a DSS should provide.
+
+\subsection{Context in the Organization}
+\label{sec:problem-context}
+
+\subsubsection{The platform and its teams}
+
+The organization is a short-video platform that operates in Vietnam. Six teams run the operational systems from which the decision needs data, and each team designs its system for its own purpose, without regard to the needs of the others:
+
+\begin{itemize}
+    \item \textbf{Video Analytics} records the video catalog, the play events and the daily statistics of every video.
+    \item \textbf{Content Distribution} runs the recommender, records impressions, and forecasts the total feed capacity of the next month.
+    \item \textbf{Trust \& Safety} audits every creator-day for invalid traffic (bots, view farms) and records a verdict, sometimes revised later.
+    \item \textbf{Creator Partnerships} keeps the creator relationship management (CRM) system with the creators and their contracts, including the tier of each creator.
+    \item \textbf{Finance} approves the monthly fund and records the payments made to creators.
+    \item \textbf{Data Governance} maintains the reference lists (category codes, holidays, provinces, countries).
+\end{itemize}
+
+\subsubsection{How a creator is paid}
+
+The payment rules are the business vocabulary that the rest of the report uses. Table~\ref{tab:problem-terms} defines them.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|}
+\hline
+\textbf{Term} & \textbf{Definition in this organization} \\
+\hline
+Impression & One appearance of a video in a viewer's feed; the unit of traffic that the recommender allocates. \\
+\hline
+Qualified view & A play of at least five seconds; the unit of pay. \\
+\hline
+RPM & The rate paid per 1,000 qualified views, set separately for each of the five content categories (Education, Technology, Music, Entertainment, General). \\
+\hline
+Engagement bonus & A multiplier of up to 20\% on the views of a creator in a category, growing with the average completion ratio of the creator's plays in that category. \\
+\hline
+Segment & NEW (the first 90 days after joining) or the contract tier: Tier 1 (Gold), Tier 2 (Silver), Tier 3 (Bronze). \\
+\hline
+Protected creator & A Tier 1 creator at the start of the month who is eligible (active contract, no banned day in the month), published at least eight videos in the month, and received a payout in the previous month. \\
+\hline
+Floor & The minimum pay of a protected creator: 90\% of the creator's mean monthly pay over the months with a payout among the last three months. \\
+\hline
+Top-up & Cash added to a protected creator's earnings on views to reach the floor. \\
+\hline
+Audit adjustment & A claw-back (negative) or repayment (positive) for views paid in earlier months whose fraud audit changed after payment. \\
+\hline
+Reserve & The share of the fund (4\%) held back each month; the reserve of a month is added to the budget of the next month. \\
+\hline
+\end{tabularx}
+\caption{Business terms of the creator payment}
+\label{tab:problem-terms}
+\end{table}
+
+\subsubsection{Current practice}
+
+Before the DSS, the analyst of the Creator Partnerships team prepares the monthly payout in a spreadsheet from extracts sent by the other teams, and applies one of two simple rules: keep last month's rates, or scale every rate by the same factor so that the total equals the budget. Traffic quotas per segment follow the organic behaviour of the recommender. The approval is given by e-mail, and the payout file is sent to Finance. This practice has four weaknesses that motivate the project: the extracts are inconsistent with each other (different identifiers, time zones and codes); the history of tiers and audits is lost because the CRM overwrites its rows; the simple rules ignore the conflicts described in Section~\ref{sec:problem-conflicts}; and no past payout can be reproduced or explained.
+
+\subsection{Decision Makers and Stakeholders}
+\label{sec:problem-makers}
+
+Three decision makers act in the monthly cycle. They are represented in the application by three demonstration users (Table~\ref{tab:problem-makers}).
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|l|X|}
+\hline
+\textbf{Decision maker} & \textbf{Position} & \textbf{Responsibility in the decision} \\
+\hline
+Lan (Analyst) & Creator partnership analyst & Prepares the plan and the payouts: sets the policy parameters, loads and freezes the month, calculates, compares the scenarios, explains individual payouts and submits one result for approval. \\
+\hline
+Minh (Approver) & Head of creator partnerships & Reviews the submitted plan and payout run, questions them with what-if and goal-seeking analyses, and approves or rejects them; at most one plan and one payout run per month can be approved. \\
+\hline
+Hoa (Finance) & Finance officer & Owns the fund; pays creators from the approved payout run and cannot approve it. \\
+\hline
+\end{tabularx}
+\caption{Decision makers and their responsibilities}
+\label{tab:problem-makers}
+\end{table}
+
+The separation between the person who prepares a result and the person who approves it is a control of the organization, not a technical convenience: a payout run moves about 5 billion VND, so the same person must not both calculate and approve it. The decision is therefore taken through consultation: the analyst prepares the result and the approver decides on it.
+
+The decision affects further stakeholders who do not use the system: the creators, whose income and exposure depend on it; the viewers, whose feed quality depends on the traffic plan; and the source teams, whose data quality determines whether a payout can be approved.
+
+In the terms of Anthony's framework of managerial activities \cite{gorry1971framework,turban2005dss}, the decision belongs to \textbf{management control} (the tactical level): middle managers allocate a fixed resource, the monthly fund and the feed capacity, within a policy set by top management. Among Mintzberg's managerial roles \cite{turban2005dss}, the decision exercises the decisional role of \textit{resource allocator}.
+
+\subsection{The Two Decisions}
+\label{sec:problem-decisions}
+
+The DSS supports two decisions that recur every month and depend on each other.
+
+\begin{enumerate}
+    \item \textbf{Plan (before the month).} How many feed impressions each creator segment (NEW, Tier 1, Tier 2, Tier 3) receives. The input is last month's behaviour of each segment and the capacity forecast of Content Distribution; the output is a quota per segment that the recommender applies during the month.
+    \item \textbf{Pay (after the month).} The RPM of each of the five categories and the top-up of each protected creator. The input is the month's qualified views per creator and category, net of the fraud known at the payment cut-off; the output is the pay of every creator.
+\end{enumerate}
+
+The two decisions form a sequence: the Plan decides the traffic, the traffic produces the views, and the Pay settles the views. The Pay of one month in turn sets the floors and the pay per impression used by the Plan of the following month. A decision on one side therefore changes the conditions of the other, which is the reason why both are supported in one system.
+
+\subsection{Conflicting Objectives}
+\label{sec:problem-conflicts}
+
+Each decision must reconcile goals that conflict. Table~\ref{tab:problem-conflicts} lists the three conflicts and shows that each naive rule satisfies one side by sacrificing the other.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|p{0.24\textwidth}|X|X|}
+\hline
+\textbf{Conflict} & \textbf{Naive rule A and its failure} & \textbf{Naive rule B and its failure} \\
+\hline
+Budget against floors (Tết surge) & Keep last month's rates: the total overspends the fund when views surge. & Cut every rate by the same factor: the floors of protected creators break. \\
+\hline
+Short-term watch time against the long-term supply of creators & Maximize watch time: new creators remain unseen and leave. & Give new creators much traffic: watch time drops. \\
+\hline
+Paying on time against paying correctly & Pay on the counts available at month end: fraudulent views are paid. & Wait for every audit: creators are paid late. \\
+\hline
+\end{tabularx}
+\caption{Conflicts between the goals of the decision}
+\label{tab:problem-conflicts}
+\end{table}
+
+\subsection{Fairness in this Decision}
+\label{sec:problem-fairness}
+
+Fairness is a goal of both decisions, but the word is ambiguous, so the project defines it at the level of creator segments with two components (Table~\ref{tab:problem-fairness}).
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|p{0.22\textwidth}|X|X|}
+\hline
+\textbf{Component} & \textbf{Protects} & \textbf{Operational form} & \textbf{Reason} \\
+\hline
+Opportunity & NEW creators (first 90 days) & At least $d_{\min}$ impressions per new creator in the month & A new video needs early exposure before its quality can be evaluated (cold start). \\
+\hline
+Stability & Established tiers T1, T2, T3 & The traffic of a tier stays within a band around last month; protected Tier 1 creators keep a pay floor & Gradual changes keep established creators on the platform and make their income predictable. \\
+\hline
+\end{tabularx}
+\caption{The two components of fairness}
+\label{tab:problem-fairness}
+\end{table}
+
+An equal split of impressions among all creators is deliberately not a goal: in a dynamic model of creator platforms, fairness-driven heuristics that spread traffic without regard to the capability of creators lead to inefficient ``indiscriminate growth'' \cite{wang26dynamic}. Because impressions are limited, the two components trade off against each other: more stability for established creators leaves fewer impressions for new ones. The DSS does not decide this trade-off on its own; it shows its cost so that the decision makers can choose (Section~\ref{sec:modelmgmt}).
+
+\subsection{Expected Goals}
+\label{sec:problem-goals}
+
+Each goal of the decision makers is stated so that it can be measured. This requirement matters for the solution, because a measurable goal can become an objective or a constraint of a mathematical model, and its attainment can be reported as a key performance indicator (KPI) for every result. Table~\ref{tab:problem-goals} lists the goals, their targets, and their formulation in the models of Section~\ref{sec:models}.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|p{0.27\textwidth}|X|}
+\hline
+\textbf{Decision} & \textbf{Goal} & \textbf{Target and formulation} \\
+\hline
+Pay & G1. Spend the budget & Exactly 100\% of the budget $B_t$: constraint $\sum_i \mathit{pay}_i = B_t$; KPI \textit{budget used}. \\
+\hline
+Pay & G2. Keep the promise to top creators & No protected creator below the floor: constraint $\mathit{pay}_i \ge F_i$; KPI \textit{protected creators below floor} $= 0$. \\
+\hline
+Pay & G3. Pay mainly for views & Most pay earned on views: objective $\min \sum_i u_i$; KPI \textit{share paid on views}. \\
+\hline
+Pay & G4. Keep rates predictable & Smallest maximum relative change of a category rate against last month: second-stage objective $\min \delta$; KPI \textit{largest rate change}. \\
+\hline
+Pay & G5. Explain every payout & Pay $=$ views $\times$ rate $\times$ (1 $+$ bonus) $+$ top-up $+$ adjustment, shown per creator and category. \\
+\hline
+Pay & G6. Pay only checked views & Views not audited by the cut-off are held and paid later; measured by the gate check \textit{pending-audit share}. \\
+\hline
+Plan & G7. Stay within the budget & Forecast pay at last month's rates $\le B_t$; the forecast top-up is reported. \\
+\hline
+Plan & G8. Give new creators a fair start & At least $d_{\min}$ impressions per NEW creator: constraint $x_{\mathrm{NEW}} \ge d_{\min} N_{\mathrm{NEW}}$. \\
+\hline
+Plan & G9. Keep viewers watching & Objective $\max \sum_s w_s x_s$ (total watch time). \\
+\hline
+Both & G10. Govern the decision & Every result tied to a frozen snapshot and a policy version, approved by someone other than its preparer, reproducible exactly. \\
+\hline
+\end{tabularx}
+\caption{Expected goals and their measurable formulation}
+\label{tab:problem-goals}
+\end{table}
+
+\subsection{Characterization of the Decision}
+\label{sec:problem-characterization}
+
+Decisions are commonly classified along the continuum from structured to unstructured \cite{gorry1971framework,turban2005dss}. A structured decision is routine and has a standard solution method; an unstructured one is fuzzy and relies on judgement; between the two lie semistructured decisions, whose solution combines standard procedures with human judgement \cite{turban2005dss} and where, according to Gorry and Scott Morton, interactive computer systems have their greatest potential \cite{gorry1971framework}. The creator allocation decision is \textbf{semistructured}:
+
+\begin{itemize}
+    \item its structured part is arithmetic and optimization: given the views, the floors and the budget, the rates that spend the budget exactly with the least top-up can be computed;
+    \item its unstructured part is a matter of judgement: the level of the floor, the minimum share of new creators, the width of the stability band and the acceptable top-up express values of the organization that no model can derive.
+\end{itemize}
+
+In the terms of Gorry and Scott Morton, who call a problem semistructured when one or two of Simon's phases are unstructured \cite{gorry1971framework}, the intelligence phase of this decision can be made structured by the warehouse (the same queries find the same facts every month), the design phase is partly structured (the models are fixed, their parameters are not), and the choice between the resulting trade-offs remains unstructured.
+
+Combined with the managerial level of Section~\ref{sec:problem-makers}, the decision lies in the cell \textit{semistructured, management control} of the Gorry and Scott Morton framework \cite{gorry1971framework}, which is the typical domain of a DSS. The decision has three further properties that shape the solution: it is \textbf{recurring} (every month, with the same structure), \textbf{sequential} (each month's Pay sets the conditions of the next month's Plan), and taken by a \textbf{group} with separated duties. A recurring decision justifies the investment in a dedicated system and a stored history; a sequential decision requires that both decisions share one data foundation; a group decision requires a workflow with roles and a decision log.
+
+\subsection{Requirements and Choice of Tool}
+\label{sec:problem-requirements}
+
+From the goals and the characterization follow the requirements of the solution:
+
+\begin{enumerate}[label=R\arabic*.]
+    \item \textbf{Data integration.} Read six heterogeneous sources as of a fixed cut-off, clean and integrate them, and keep their history (tier changes, audit revisions).
+    \item \textbf{Trustworthy inputs.} Freeze the monthly inputs of the models and refuse an approval when the data fails its quality checks.
+    \item \textbf{Optimization.} Solve the Pay and Plan decisions as optimization models, and compare them with the naive rules.
+    \item \textbf{Exploration.} Answer what-if, sensitivity and goal-seeking questions on the frozen data.
+    \item \textbf{Governance.} Versioned policies, separated roles, one approval per month, a decision log, and exact reproduction of any past result.
+    \item \textbf{Explanation.} Explain the pay of any creator from views, rates, bonus, top-up and adjustment.
+\end{enumerate}
+
+Table~\ref{tab:problem-tools} compares three ways of meeting these requirements. A spreadsheet is the cheapest and most familiar tool, but a worksheet holds at most 1,048,576 rows while the platform produces about 600 million plays per month, it keeps no row-level history, and its standard solver accepts at most 200 decision variables, whereas the Pay LP has one top-up variable per protected creator. A business intelligence tool such as Power BI connects to the sources and draws dashboards, but it has no built-in optimization and no approval workflow. Only a dedicated DSS provides data, optimization, history and approval together; its cost is the highest of the three, because it must be built. The team accepted this cost, because the decision is recurring and moves a large fund every month.
+
+\begin{table}[H]
+\centering
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{|l|X|X|X|}
+\hline
+\textbf{Criterion} & \textbf{Spreadsheet (Excel)} & \textbf{BI tool (Power BI)} & \textbf{Dedicated DSS} \\
+\hline
+Data volume & About one million rows per sheet & Large data needs pre-aggregation & Column-store warehouse over six sources \\
+\hline
+History & No row-level history & Depends on the sources & SCD Type 2; audits as known at the cut-off \\
+\hline
+Optimization & Standard solver limited to 200 variables & No built-in optimization & Two LPs, what-if, sensitivity, goal seeking \\
+\hline
+Governance & Approval by e-mail & Activity log only & Roles, decision log, one approval per month \\
+\hline
+Strength & Cheapest and easiest to start & Connects sources; familiar dashboards & Built for this decision \\
+\hline
+\end{tabularx}
+\caption{Comparison of candidate tools}
+\label{tab:problem-tools}
+\end{table}
