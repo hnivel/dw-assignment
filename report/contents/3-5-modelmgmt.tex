@@ -1,7 +1,7 @@
 \subsection{Model Management Subsystem}
 \label{sec:modelmgmt}
 
-Turban et al. describe the model management subsystem as the component that stores the models of a DSS in a model base, manages them through a model base management system (MBMS), keeps a directory of the models, and executes, integrates and commands them; unlike database management, model management has no standard system \cite{turban2005dss}. The subsystem of this project is therefore built for the decision, and this section describes it with these components.
+Because model management, unlike database management, has no standard system (Section~\ref{sec:theory-model}), the subsystem is built for this decision. This section describes it with the components of a model base management system (MBMS) \cite{turban2005dss}: the model base and its directory, model execution, and the analyses built on the models.
 
 \subsubsection{Model base and model directory}
 
@@ -38,7 +38,14 @@ Goal seek fund & (analysis) & Pay LP inputs of a run; largest rate cut & Smalles
 
 \subsubsection{Model execution and integration}
 
-Every payout calculation reads one snapshot and one policy version, loads the inputs once, and executes the three scenarios on exactly the same data. Each scenario becomes a separate run with its own identifier, solver status, optimum $U^{*}$, $\delta$ and solve time, and its KPIs are computed by the same query for all three. Because the inputs are identical, the comparison isolates the effect of the model, which is the purpose of the baselines.
+Every payout calculation reads one snapshot and one policy version, loads the inputs once, and executes the three scenarios on exactly the same data. Each scenario becomes a separate run with its own identifier, solver status, optimum $U^{*}$, $\delta$ and solve time, and its KPIs are computed by the same query for all three. Because the inputs are identical, the comparison isolates the effect of the model, which is the purpose of the baselines. Figure~\ref{fig:model-execution} shows how the models are executed in one month and how their results connect the Pay decision with the Plan decision of the following month.
+
+\begin{figure}[H]
+\centering
+\adjustbox{max width=\linewidth}{\input{figures/tikz/model-execution}}
+\caption{Model execution in one month: the Pay models after the month and the Plan model before the next month}
+\label{fig:model-execution}
+\end{figure}
 
 The models are integrated: they function as one system, and the output of one model becomes the input of another without manual transfer. The approved plan of month $m$ sets the impressions of each segment during the month; the resulting views become the $v_{ic}$ of the Pay LP; the approved payout sets the floors $F_i$ and the pay per impression $p_s$ that the Plan LP of month $m+1$ uses.
 
@@ -108,11 +115,11 @@ Payout runs and plans follow the life cycle of Figure~\ref{fig:lifecycle}. The t
 \label{fig:lifecycle}
 \end{figure}
 
-An approval is accepted only if four conditions hold: the approver did not prepare the item; the result is feasible; for a payout run, its snapshot passed the quality gate; and no other run (or plan) of the same month is already approved. The first condition implements the separation of duties of Section~\ref{sec:problem-makers}; the third makes data quality a precondition of the decision; the fourth guarantees that the organization acts on exactly one decision per month. Every transition is appended to a decision log with the user, the time and an optional comment.
+An approval is accepted only if four conditions hold: the approver did not prepare the item; the result is feasible; for a payout run, its snapshot passed the quality gate; and no other run (or plan) of the same month is already approved. The first condition implements the separation of duties of Section~\ref{sec:problem-makers}; the third makes data quality a precondition of the decision; the fourth allows at most one approved decision per month, so that the organization acts on a single decision. Every transition is appended to a decision log with the user, the time and an optional comment.
 
 \subsubsection{What-if and sensitivity analysis}
 
-What-if analysis asks what happens to the solution when an input variable, an assumption or a parameter value changes, and sensitivity analysis assesses the impact of such changes on the proposed solution \cite{turban2005dss,bradley1977applied}. Because one Plan LP solve takes a few milliseconds, the application solves the model over whole ranges of a parameter and draws the result as a curve:
+Because one Plan LP solve takes a few milliseconds, the application performs what-if and sensitivity analysis (Section~\ref{sec:theory-model}) by solving the model over whole ranges of a parameter and drawing the result as a curve:
 
 \begin{itemize}
     \item \textbf{Watch time against the minimum share of new creators}, for $s_{\mathrm{new}}$ from 0\% to 50\% in steps of 2\%: the flat part of the curve is where the minimum does not bind; beyond $s_{\mathrm{new}}^{\max}$ no plan exists.
@@ -145,7 +152,7 @@ On the worked example of Section~\ref{sec:plan-example}, the slope of the curve 
 
 \subsubsection{Goal seeking}
 
-Goal seeking reverses the question: it starts from a desired level of an output and determines the input values that produce it \cite{turban2005dss,microsoft_whatif}. It is offered on the Pay side, where the trade-off between budget, floors and rates is costly and changes every month. Both questions solve the Pay LP repeatedly on the frozen inputs of a run and search by bisection, which is valid because each output moves in one direction with the searched input:
+Goal seeking, which works backwards from a desired output to the input that produces it, is offered on the Pay side, where the trade-off between budget, floors and rates has large financial consequences and changes every month. Both questions solve the Pay LP repeatedly on the frozen inputs of a run and search by bisection, which is valid because each output moves in one direction with the searched input:
 
 \begin{itemize}
     \item \textbf{Highest floor within a top-up limit:} the floors are scaled to a candidate ratio, and the answer is the highest ratio whose minimal top-up $U^{*}$ stays within the limit; a lower floor never needs more top-up.

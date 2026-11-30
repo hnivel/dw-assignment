@@ -1,0 +1,32 @@
+\begin{tikzpicture}[
+    st/.style={draw=bkblue, thick, fill=bkblue!6, rounded corners=3pt, text width=2.55cm,
+               minimum height=2.5cm, align=left, font=\figscript, inner sep=3pt},
+    src/.style={st, draw=black!55, fill=black!4},
+    foc/.style={st, draw=red!60!black, fill=red!5},
+    aux/.style={st, draw=black!55, fill=black!4, minimum height=1.2cm},
+    ar/.style={-{Stealth[length=2.2mm]}, thick, bkblue},
+    lb/.style={font=\figtiny, text=black!70, fill=white, inner sep=1.2pt}]
+    \newcommand{\hd}[1]{\textbf{\figfoot #1}\\[2pt]}
+    \node[src] (s) at (0,0) {\hd{Six sources}S1 to S6, read through the PostgreSQL and MySQL database engines of ClickHouse};
+    \node[st] (r) at (3.35,0) {\hd{1. Extract to raw}Rows stamped at or before $\tau$; large tables over a 60-day look-back with an anti-join; small tables copied whole, skipped when unchanged};
+    \node[st] (g) at (6.7,0) {\hd{2. Clean in stg}Identifiers, time zones, units, codes and free text standardized; a row that fails a rule is set aside};
+    \node[foc] (c) at (10.05,0) {\hd{3. Load core}(a) reference data and calendar\\(b) creator versions, SCD Type 2\\(c) videos\\(d) facts with the creator version from an \texttt{ASOF} join};
+    \node[st] (w) at (13.4,0) {\hd{4. Swap months}Each touched month recomputed and swapped in with one \texttt{REPLACE PARTITION}};
+    \node[aux] (j) at (6.7,2.75) {\hd{Set-aside rows}\texttt{stg\_rejected}: rule, reason, raw row};
+    \node[aux] (k) at (13.4,2.75) {\hd{5. Count rows}\texttt{etl\_batch\_count}: raw $=$ core $+$ rejected};
+    \begin{scope}[on background layer]
+        \node[draw=black!35, dashed, rounded corners=4pt, fit=(r)(j)(k)(w), inner sep=7pt,
+              label={[font=\figscript, text=black!60, anchor=north west]north west:One ETL batch as of the cut-off $\tau$}] (b) {};
+    \end{scope}
+    \node[st, minimum height=1.9cm] (n) at (10.05,-3.6) {\hd{Freeze the month}Q1, Q2: marts as known at $\tau$\\Q9: quality gate\\row in \texttt{input\_snapshot}};
+    \node[aux, minimum height=1.9cm] (m) at (13.4,-3.6) {\hd{Marts}\texttt{mart\_creator\_}\\\texttt{category\_month}, \texttt{mart\_creator\_month}, \texttt{mart\_dq\_result}};
+    \draw[ar] (s) -- (r);
+    \draw[ar] (r) -- (g);
+    \draw[ar] (g) -- (c);
+    \draw[ar] (c) -- (w);
+    \draw[ar] ([xshift=-4mm]g.north) -- node[lb, left=1pt] {reject} ([xshift=-4mm]j.south);
+    \draw[ar, dashed, red!60!black] ([xshift=4mm]j.south) -- node[lb, right=1pt] {retried next batch} ([xshift=4mm]g.north);
+    \draw[ar] (w) -- node[lb, right=1pt] {counts} (k);
+    \draw[ar] (c.south) -- node[lb, right=1pt] {snapshot, after the batch} (n.north);
+    \draw[ar] (n) -- (m);
+\end{tikzpicture}

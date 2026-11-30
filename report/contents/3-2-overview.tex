@@ -3,11 +3,37 @@
 
 \subsubsection{Architecture}
 
-The proposed solution is a decision support system built from the components that Turban et al. identify in every DSS \cite{turban2005dss}: a data management subsystem, a model management subsystem and a user interface subsystem, used by the decision makers (Figure~\ref{fig:architecture}).
+The proposed solution is a decision support system built from the components that Turban et al. identify in a DSS \cite{turban2005dss}: a data management subsystem, a model management subsystem and a user interface subsystem, used by the decision makers (Figure~\ref{fig:architecture}).
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\linewidth]{diagrams/architecture.png}
+\begin{tikzpicture}[
+    src/.style={draw=black!50, fill=black!4, rounded corners=2pt, font=\scriptsize, text width=2.5cm, minimum height=0.55cm, inner sep=3pt},
+    sub/.style={draw=bkblue, thick, fill=bkblue!8, rounded corners=3pt, font=\scriptsize, align=center, text width=5.1cm, minimum height=1.5cm, inner sep=3pt},
+    usr/.style={draw=red!60!black, thick, fill=red!4, rounded corners=3pt, font=\scriptsize, align=left, text width=3.5cm, minimum height=1.3cm, inner sep=3pt},
+    ar/.style={-{Stealth[length=2mm]}, thick, bkblue},
+    hd/.style={font=\small\bfseries},
+    lb/.style={font=\scriptsize, text=black!70, align=center}]
+    \node[hd] at (0,3.0) {Six source databases};
+    \foreach \t [count=\k] in {S1 Video Analytics, S2 Content Distribution, S3 Trust \& Safety, S4 Creator CRM, S5 Finance, S6 Reference}
+        \node[src] (s\k) at (0,3.0-0.72*\k) {\t};
+    \node[hd] at (5.8,3.0) {The DSS};
+    \node[sub] (ui) at (5.8,1.85) {\textbf{User interface}\\one page per step of the cycle\\and a Models page};
+    \node[sub] (mm) at (5.8,-0.2) {\textbf{Model management}\\Pay LP, Plan LP, B1, B2; policies,\\runs, approvals (PostgreSQL)};
+    \node[sub] (dm) at (5.8,-2.25) {\textbf{Data management}\\five-layer warehouse, snapshot\\and quality gate (ClickHouse)};
+    \node[hd] at (11.4,3.0) {Decision makers};
+    \node[usr] (lan) at (11.4,1.85) {\textbf{Lan, Analyst}\\sets the policy, loads and freezes the month, calculates the plan and the payouts, submits};
+    \node[usr] (minh) at (11.4,0.0) {\textbf{Minh, Approver}\\approves or rejects one plan and one payout run per month; sets gate limits};
+    \node[usr] (hoa) at (11.4,-1.85) {\textbf{Hoa, Finance}\\pays the approved run; sets gate limits};
+    \draw[ar] (s3.east) -- node[lb, above, sloped] {ETL as of $\tau$} (dm.west);
+    \draw[ar] ([xshift=-7mm]dm.north) -- node[lb, left] {frozen marts} ([xshift=-7mm]mm.south);
+    \draw[ar] ([xshift=7mm]mm.south) -- node[lb, right] {results} ([xshift=7mm]dm.north);
+    \draw[ar, <->] (mm.north) -- (ui.south);
+    \draw[ar, <->] (ui.east) -- (lan.west);
+    \draw[ar, <->] (ui.east) -- (minh.west);
+    \draw[ar, <->] (ui.east) -- (hoa.west);
+    \draw[ar, dashed, red!60!black] (hoa.south) -- ++(0,-0.75) -| node[lb, pos=0.25, below] {payslips written back to S5 and read by the next ETL batch} (-1.75,-0.6) -- (s5.west);
+\end{tikzpicture}
 \caption{Architecture of the DSS: six sources, three subsystems and the three decision makers}
 \label{fig:architecture}
 \end{figure}
@@ -33,33 +59,30 @@ The application organizes the work as a monthly cycle of four steps: \textbf{Pla
 \centering
 \begin{tikzpicture}[
     stp/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!8, align=center,
-                 minimum width=3.4cm, minimum height=1.25cm, font=\small},
+                 text width=3.5cm, minimum height=1.9cm, inner sep=2pt, font=\small},
     flow/.style={-{Stealth[length=2.5mm]}, thick, bkblue},
-    who/.style={font=\scriptsize, align=center, text=black!70}]
-    \node[stp] (p) at (0,0) {\textbf{1. Plan}\\[-1pt]\scriptsize before the month};
-    \node[stp] (r) at (4.3,0) {\textbf{2. Recommender}\\[-1pt]\scriptsize during the month};
-    \node[stp] (y) at (8.6,0) {\textbf{3. Pay}\\[-1pt]\scriptsize after month close};
-    \node[stp] (v) at (12.9,0) {\textbf{4. Review}\\[-1pt]\scriptsize after payment};
+    who/.style={font=\scriptsize, text=black!70}]
+    \node[stp] (p) at (0,0) {\textbf{1. Plan}\\[-1pt]\scriptsize before the month\\[3pt]\scriptsize\itshape Lan prepares,\\[-2pt]\scriptsize\itshape Minh approves};
+    \node[stp] (r) at (4.1,0) {\textbf{2. Recommender}\\[-1pt]\scriptsize during the month\\[3pt]\scriptsize\itshape the feed serves\\[-2pt]\scriptsize\itshape the approved quotas};
+    \node[stp] (y) at (8.2,0) {\textbf{3. Pay}\\[-1pt]\scriptsize after month close\\[3pt]\scriptsize\itshape Lan prepares, Minh\\[-2pt]\scriptsize\itshape approves, Hoa pays};
+    \node[stp] (v) at (12.3,0) {\textbf{4. Review}\\[-1pt]\scriptsize after payment\\[3pt]\scriptsize\itshape all three users};
     \draw[flow] (p) -- (r);
     \draw[flow] (r) -- (y);
     \draw[flow] (y) -- (v);
-    \draw[flow] (v.south) -- ++(0,-0.9) -| node[who, pos=0.25, below] {next month: pay sets floors and pay per impression} (p.south);
-    \node[who, below=0.12cm of p] {Lan prepares,\\Minh approves};
-    \node[who, below=0.12cm of r] {recommender applies\\the approved quotas};
-    \node[who, below=0.12cm of y] {Lan prepares, Minh\\approves, Hoa pays};
-    \node[who, below=0.12cm of v] {everyone};
+    \draw[flow, dashed] (v.south) -- ++(0,-0.6) -| (p.south);
+    \node[who, fill=white, inner sep=2pt] at (6.15,-1.55) {next month: the paid amounts set the floors and the pay per impression};
 \end{tikzpicture}
 \caption{The monthly cycle and the decision makers of each step}
 \label{fig:cycle}
 \end{figure}
 
-Simon's model of decision making, as extended by later authors \cite{simon1977new,turban2005dss}, consists of the phases intelligence, design, choice and implementation, with feedback to earlier phases. Table~\ref{tab:simon} shows that the monthly cycle covers every phase for both decisions, which is one of the characteristics expected from a DSS \cite{turban2005dss}.
+Each step of the cycle carries one or more phases of Simon's model (Section~\ref{sec:theory-dss}), so that both decisions pass through intelligence, design, choice and implementation every month, and the review feeds the next month's intelligence (Table~\ref{tab:simon}).
 
 \begin{table}[H]
 \centering
 \small
 \renewcommand{\arraystretch}{1.25}
-\begin{tabularx}{\textwidth}{|l|X|X|}
+\begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{0.2\textwidth}|X|X|}
 \hline
 \textbf{Phase} & \textbf{Plan decision} & \textbf{Pay decision} \\
 \hline
@@ -80,4 +103,4 @@ Feedback & Review: plan against actual per segment & Payments return through the
 
 \subsubsection{Information flow}
 
-One month $m$ flows through the system as follows. The world simulator writes the month into the six sources (in production, the operational systems would). After month close, the analyst loads the month: the ETL copies the sources as of the cut-off into raw and builds stg and core. The analyst freezes the month: the snapshot builds the two creator marts and runs the quality gate. The analyst calculates the payouts: the three scenarios run on the snapshot with one policy version and write their results to the warehouse. The approver approves one run, which writes the settlement ledger; Finance pays it, which writes the payslips into the Finance source; the next ETL batch brings them back into the warehouse, where they become the floors of the next month. The plan of month $m+1$ is calculated from the approved run of month $m$ and the capacity forecast of month $m+1$.
+One month $m$ flows through the system as follows. The world simulator writes the month into the six sources (in production, the operational systems would write it). After month close, the analyst loads the month: the ETL copies the sources as of the cut-off into raw and builds stg and core. The analyst freezes the month: the snapshot builds the two creator marts and runs the quality gate. The analyst calculates the payouts: the three scenarios run on the snapshot with one policy version and write their results to the warehouse. The approver approves one run, which writes the settlement ledger; Finance pays it, which writes the payslips into the Finance source; the next ETL batch brings them back into the warehouse, where they become the floors of the next month. The plan of month $m+1$ is calculated from the approved run of month $m$ and the capacity forecast of month $m+1$.

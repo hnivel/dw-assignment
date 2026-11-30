@@ -42,8 +42,8 @@ Figure~\ref{fig:warehouse-overview} shows the warehouse layer by layer, and Tabl
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=\linewidth]{diagrams/warehouse-overview.png}
-\caption{The warehouse layer by layer: one ETL batch per month moves data left to right; model results return into the results layer, and approvals live in PostgreSQL}
+\adjustbox{max width=\linewidth}{\input{figures/tikz/warehouse-overview}}
+\caption{The warehouse layer by layer: the ETL batch moves the data from the sources through raw and stg into core, freezing a month builds the marts, the models write the results, and the paid run returns to the Finance source}
 \label{fig:warehouse-overview}
 \end{figure}
 
@@ -70,7 +70,7 @@ results & 6 tables \texttt{dss\_*}: rates per category, merit per creator and ca
 \label{tab:layers}
 \end{table}
 
-\paragraph{Relation to recognized architectures.} The layering is not invented for this project; it combines elements of the architectures described in the literature. Table~\ref{tab:layers-theory} compares each layer with them.
+\paragraph{Relation to recognized architectures.} Each layer has a close counterpart in the literature: the staging area and presentation area of Kimball, the atomic and departmental levels of Inmon, the reconciled and derived data of Hoffer et al., and the bronze, silver and gold layers of the medallion architecture. Table~\ref{tab:layers-theory} names the counterpart of each layer, where the design agrees with it, and where it departs from it and for what reason.
 
 \begin{table}[H]
 \centering
@@ -106,7 +106,7 @@ Figure~\ref{fig:etl-flow} shows one batch. A batch runs \textbf{as of} a cut-off
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.92\linewidth]{diagrams/etl-flow.png}
+\adjustbox{max width=\linewidth}{\input{figures/tikz/etl-flow}}
 \caption{One ETL batch from the six sources through raw, stg and core, and the monthly snapshot}
 \label{fig:etl-flow}
 \end{figure}
@@ -174,7 +174,7 @@ The core is a star schema around the central fact \texttt{fact\_creator\_categor
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.9\linewidth]{diagrams/star-schema.png}
+\adjustbox{max width=\linewidth}{\input{figures/tikz/star-schema}}
 \caption{Star schema around \texttt{fact\_creator\_category\_daily}}
 \label{fig:star-schema}
 \end{figure}
@@ -196,9 +196,9 @@ A further benefit is that new analyses need no change of schema: the seven addit
 \subsubsection{Creator history with SCD Type 2}
 \label{sec:scd}
 
-The CRM overwrites the tier of a creator when it changes, so the previous value is lost. The DSS, however, needs the tier \textbf{at the start of the month}, because protection depends on it, and \textbf{on each day}, to report views by tier correctly. Among the techniques of Kimball and Ross for slowly changing dimensions \cite{kimball2013toolkit}, Type 1 overwrites the attribute and loses history, whereas Type 2 adds a new dimension row with a new surrogate key and validity dates for every change, so that each fact keeps pointing to the version that was valid when it occurred.
+The CRM overwrites the tier of a creator when it changes, so the previous value is lost. The DSS, however, needs the tier \textbf{at the start of the month}, because protection depends on it, and \textbf{on each day}, to report views by tier correctly. A Type 1 dimension would lose this history, so the creator dimension is of Type 2 (Section~\ref{sec:theory-dim}).
 
-\texttt{dim\_creator} is of Type 2. When a tracked attribute changes (tier, contract identifier, type and status, province and country, payout method, deletion flag, primary category), the current row is closed and a new row with a new surrogate key \texttt{creator\_key} and the interval \texttt{[valid\_from, valid\_to)} is added; the open version has \texttt{valid\_to = 2100-01-01} and \texttt{is\_current = true}. Each version also stores the creator's \textbf{segment}: NEW during the first 90 days after joining, then the tier. Because the segment changes on day 90 without any CRM change, the ETL inserts a \textbf{graduation version} on that day. The key of a fact is resolved at load time with an \texttt{ASOF} join that selects the version with the greatest \texttt{valid\_from} on or before the fact's day.
+When a tracked attribute of \texttt{dim\_creator} changes (tier, contract identifier, type and status, province and country, payout method, deletion flag, primary category), the current row is closed and a new row with a new surrogate key \texttt{creator\_key} and the interval \texttt{[valid\_from, valid\_to)} is added; the open version has \texttt{valid\_to = 2100-01-01} and \texttt{is\_current = true}. Each version also stores the creator's \textbf{segment}: NEW during the first 90 days after joining, then the tier. Because the segment changes on day 90 without any CRM change, the ETL inserts a \textbf{graduation version} on that day. The key of a fact is resolved at load time with an \texttt{ASOF} join that selects the version with the greatest \texttt{valid\_from} on or before the fact's day.
 
 
 Table~\ref{tab:scd2-example} shows creator CR000123, who joined on 1 November 2025 with a Silver contract and was promoted to Gold on 15 February 2026; the CRM itself keeps only the Gold row.
@@ -231,7 +231,7 @@ Trust \& Safety audits every creator-day for invalid traffic, but an audit compl
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.62\linewidth]{diagrams/audit-timeline.png}
+\adjustbox{max width=\linewidth}{\input{figures/tikz/audit-timeline}}
 \caption{Audits arrive after the traffic they judge; the payout uses only what was known at its cut-off $\tau$}
 \label{fig:audit-timeline}
 \end{figure}
@@ -258,7 +258,7 @@ Freezing a month creates a snapshot: queries build the marts with the audits as 
 \subsubsection{The quality gate}
 \label{sec:gate}
 
-Kimball and Ross require that data be ``ready and quality checked for user consumption'' before it reaches the users \cite{kimball2013toolkit}. The quality gate makes this requirement operational: when a month is frozen, six checks run and are stored in \texttt{mart\_dq\_result} with the measured value, the limit and a status. A check passes when its value is at most its limit; otherwise it takes its severity, WARN or FAIL. A snapshot passes the gate when no check fails, and \textbf{a payout run whose snapshot failed the gate cannot be approved}. Table~\ref{tab:gate} lists the checks with the data quality dimension that each one measures, using the dimensions of the data management body of knowledge \cite{dama2017dmbok,dama_revision}.
+The quality gate makes operational the requirement that data be quality checked before it reaches the users (Section~\ref{sec:theory-dq}): when a month is frozen, six checks run and are stored in \texttt{mart\_dq\_result} with the measured value, the limit and a status. A check passes when its value is at most its limit; otherwise it takes its severity, WARN or FAIL. A snapshot passes the gate when no check fails, and \textbf{a payout run whose snapshot failed the gate cannot be approved}. Table~\ref{tab:gate} lists the checks with the data quality dimension that each one measures, using the dimensions of the data management body of knowledge \cite{dama2017dmbok,dama_revision}.
 
 \begin{table}[H]
 \centering
@@ -285,14 +285,14 @@ Kimball and Ross require that data be ``ready and quality checked for user consu
 \label{tab:gate}
 \end{table}
 
-The severities follow the consequence of a failure. A failed identity between layers, unmapped categories above 2\%, an implausible budget or duplicate payout lines would make the payout wrong, so they block the approval. Unresolved creators and a pending-audit share above 10\% do not make the payout wrong: the affected views are paid when the missing rows or audits arrive, so the checks only warn the approver that an unusual share of the month is deferred. Section~\ref{sec:eval-limits} discusses two limits of the current checks.
+The severities follow the consequence of a failure. A failed identity between layers, unmapped categories above their limit, an implausible budget or duplicate payout lines would make the payout wrong, so they block the approval. Unresolved creators and a pending-audit share above its limit do not make the payout wrong: the affected views are paid when the missing rows or audits arrive, so the checks only warn the approver that an unusual share of the month is deferred. Section~\ref{sec:eval-limits} discusses two limits of the current checks.
 
 \paragraph{Technical limits and business limits.} The six checks are of two kinds. Checks 1, 2 and 6 test the correctness of the loading and of the results: a disagreement between layers or a duplicated payout line is an error whatever the business context, so their limits are fixed at zero. Checks 3, 4 and 5 express what the business is prepared to accept: how many views may fall into the fallback category, how large a reserve and how large a change of the fund are plausible, and how many views may wait for audits before the payout is considered too incomplete. These limits differ between organizations and may change with the season, so they are business settings rather than constants of the code. They are stored as immutable versions in the table \texttt{dq\_rule\_set} of the application database; the approver or Finance saves a new version on the Month data page, every snapshot records the version it used, and a new version applies the next time a month is frozen. The defaults (2\%, 10\%, 30\% and 10\%) are those of Table~\ref{tab:gate}.
 
 \subsubsection{Two stores for two workloads}
 \label{sec:stores}
 
-The system uses two database systems (Table~\ref{tab:stores}). The warehouse workload consists of large scans and aggregations over event-scale data with append-only loads, for which a column store with compression, monthly partitions and sort keys on creator and date suits best. The application workload consists of few rows whose status changes, approvals that may happen concurrently, and rules that must hold at every instant, for which a relational database with transactions suits best.
+The system uses two database systems (Table~\ref{tab:stores}). The warehouse workload consists of large scans and aggregations over event-scale data with append-only loads, for which a column store with compression, monthly partitions and sort keys on creator and date tends to suit best. The application workload consists of few rows whose status changes, approvals that may happen concurrently, and rules that must hold at every instant, for which a relational database with transactions tends to suit best.
 
 \begin{table}[H]
 \centering
@@ -315,4 +315,4 @@ Trade-off accepted & No efficient in-place update, no multi-row transactions & U
 \label{tab:stores}
 \end{table}
 
-The decisive argument for the split is governance: only PostgreSQL can guarantee, with a partial unique index inside a transaction, that \textbf{at most one payout run per month is approved}, even when two approvers act at the same instant. The two stores share identifiers only: the application passes the identifiers of the snapshot, the approved runs and plans, and the policy values to the warehouse queries as parameters.
+The decisive argument for the split is governance: PostgreSQL, unlike ClickHouse, can guarantee, with a partial unique index inside a transaction, that \textbf{at most one payout run per month is approved}, even when two approvers act at the same instant. The two stores share identifiers only: the application passes the identifiers of the snapshot, the approved runs and plans, and the policy values to the warehouse queries as parameters.

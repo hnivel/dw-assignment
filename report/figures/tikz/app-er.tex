@@ -1,0 +1,35 @@
+\begin{tikzpicture}[
+    ent/.style={draw=#1, thick, rounded corners=3pt, fill=white, inner sep=4pt, font=\figscript, anchor=north west},
+    lk/.style={thick, black!60},
+    lb/.style={font=\figtiny, text=black!70, fill=white, inner sep=1.2pt}]
+    \newcommand{\ent}[3]{\begin{tabular}{@{}l@{\hspace{5pt}}r@{}}
+        \multicolumn{2}{@{}l@{}}{\textbf{\figfoot\texttt{#1}}}\\[-1pt]
+        \multicolumn{2}{@{}l@{}}{\color{black!60}#2}\\ \hline
+        \rule{0pt}{9pt}#3\end{tabular}}
+    \newcommand{\pk}[2]{\#\,\texttt{#1} & {\color{black!60}#2}}
+    \newcommand{\fk}[2]{$\rightarrow$\,\texttt{#1} & {\color{black!60}#2}}
+    \newcommand{\at}[2]{\texttt{#1} & {\color{black!60}#2}}
+    \newcommand{\cn}[1]{\multicolumn{2}{@{}l@{}}{\color{red!60!black}\itshape #1}}
+    \node[ent=black!70] (u) at (0,0) {\ent{app\_user}{three demonstration users}{
+        \pk{user\_id}{}\\ \at{display\_name}{}\\ \at{role}{3 roles}}};
+    \node[ent=black!50, fill=black!4] (l) at (0,-4.4) {\ent{decision\_log}{append-only history}{
+        \pk{log\_id}{}\\ \at{object\_type}{run, plan}\\ \at{object\_id}{}\\ \at{from\_, to\_status}{}\\ \fk{user\_id}{}\\ \at{comment, changed\_at}{}}};
+    \node[ent=bkblue] (d) at (4.0,0) {\ent{dq\_rule\_set}{business limits of the gate}{
+        \pk{version}{}\\ \at{unmapped\_max\_share}{}\\ \at{reserve\_max\_ratio}{}\\ \at{fund\_change\_max\_ratio}{}\\ \at{pending\_max\_share}{}\\ \fk{created\_by}{}}};
+    \node[ent=bkblue] (s) at (8.4,0) {\ent{input\_snapshot}{one frozen month}{
+        \pk{snapshot\_id}{}\\ \at{month\_key}{}\\ \at{audit\_as\_of}{$\tau$}\\ \at{dq\_passed, dq\_report}{}\\ \fk{dq\_rule\_version}{}\\ \fk{created\_by}{}}};
+    \node[ent=bkblue] (p) at (8.4,-3.65) {\ent{policy}{immutable versions}{
+        \pk{policy\_id, version}{}\\ \at{month\_key}{}\\ \at{fund\_vnd, reserve\_ratio}{}\\ \at{distributable\_vnd}{}\\ \at{floor\_ratio, category\_rules}{}\\ \at{bands, shares, d\_min}{}\\ \fk{created\_by}{}}};
+    \node[ent=red!60!black, fill=red!4] (r) at (12.95,0) {\ent{payout\_run}{three scenarios per month}{
+        \pk{run\_id}{}\\ \fk{snapshot\_id}{}\\ \fk{policy\_id, version}{}\\ \at{scenario, status}{}\\ \fk{created\_by}{}\\ \fk{decided\_by, paid\_by}{}\\ \hline
+        \cn{one APPROVED or PAID}\\ \cn{run per month}\\ \cn{decided\_by $\neq$ created\_by}}};
+    \node[ent=bkblue] (e) at (12.95,-4.1) {\ent{exposure\_plan}{segment impressions}{
+        \pk{plan\_id}{}\\ \fk{policy\_id, version}{}\\ \at{status}{no PAID}\\ \fk{created\_by, decided\_by}{}\\ \hline
+        \cn{one APPROVED plan}\\ \cn{per month}}};
+    \draw[lk] (u.south -| 1,0) -- node[lb, pos=0.1, right] {1} node[lb, pos=0.9, right] {N} (l.north -| 1,0);
+    \draw[lk] (d.east |- 0,-0.6) -- node[lb, pos=0.15, above] {1} node[lb, pos=0.85, above] {N} (s.west |- 0,-0.6);
+    \draw[lk] (s.east |- 0,-0.6) -- node[lb, pos=0.15, above] {1} node[lb, pos=0.85, above] {N} (r.west |- 0,-0.6);
+    \draw[lk] (p.east |- 0,-4.45) -- node[lb, pos=0.15, above] {1} node[lb, pos=0.85, above] {N} (e.west |- 0,-4.45);
+    \draw[lk] ([xshift=-4mm]p.north east) |- node[lb, pos=0.08, left] {1} node[lb, pos=0.9, above] {N} ([yshift=4mm]r.south west);
+    \node[font=\figscript\itshape, text=black!60, align=left, anchor=north west] at (4.0,-3.75) {Users are referenced by\\ \texttt{created\_by}, \texttt{decided\_by},\\ \texttt{paid\_by} and \texttt{user\_id};\\ only the main links are drawn.};
+\end{tikzpicture}

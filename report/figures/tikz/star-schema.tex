@@ -1,0 +1,29 @@
+\begin{tikzpicture}[
+    ent/.style={draw=#1, thick, rounded corners=3pt, fill=white, inner sep=4pt, font=\figscript},
+    lk/.style={thick, black!60},
+    lb/.style={font=\figtiny, text=black!70, fill=white, inner sep=1.2pt}]
+    \newcommand{\ent}[3]{\begin{tabular}{@{}l@{\hspace{6pt}}r@{}}
+        \multicolumn{2}{@{}l@{}}{\textbf{\figfoot\texttt{#1}}}\\[-1pt]
+        \multicolumn{2}{@{}l@{}}{\color{black!60}#2}\\ \hline
+        \rule{0pt}{9pt}#3\end{tabular}}
+    \newcommand{\pk}[2]{\#\,\textbf{\texttt{#1}} & {\color{black!60}#2}}
+    \newcommand{\fk}[2]{$\rightarrow$\,\texttt{#1} & {\color{black!60}#2}}
+    \newcommand{\at}[2]{\texttt{#1} & {\color{black!60}#2}}
+    \node[ent=red!60!black, fill=red!4] (f) at (0,0) {\ent{fact\_creator\_category\_daily}{grain: creator version $\times$ category $\times$ day}{
+        \fk{creator\_key}{}\\ \fk{category\_id}{}\\ \fk{date}{}\\
+        \at{views, qualified\_views}{additive}\\ \at{watch\_time, impressions}{additive}\\ \at{likes, shares, clicks}{additive}\\
+        \at{completion\_sum}{additive}\\ \at{videos\_with\_views}{semi-additive}}};
+    \node[ent=bkblue, anchor=north east] (cr) at ([xshift=-1.3cm]f.north west) {\ent{dim\_creator}{SCD Type 2: one row per version}{
+        \pk{creator\_key}{surrogate}\\ \at{creator\_id}{CR000123}\\ \at{tier}{T1, T2, T3}\\ \at{segment}{NEW, then tier}\\
+        \at{valid\_from, valid\_to}{interval}\\ \at{is\_current}{bool}\\ \at{contract, province, ...}{}}};
+    \node[ent=red!60!black, dashed, anchor=north] (pii) at ([yshift=-0.6cm]cr.south) {\ent{dim\_creator\_pii}{restricted: personal data}{
+        \pk{creator\_id}{}\\ \at{display\_name, gender, birth\_year}{}}};
+    \node[ent=bkblue, anchor=north west] (cat) at ([xshift=1.3cm]f.north east) {\ent{dim\_category}{five categories}{
+        \pk{category\_id}{EDU, ...}\\ \at{name}{}\\ \at{is\_fallback}{GENERAL}}};
+    \node[ent=bkblue, anchor=north west] (dt) at ([yshift=-0.5cm]cat.south west) {\ent{dim\_date}{one row per day}{
+        \pk{date}{}\\ \at{month}{yyyymm}\\ \at{is\_holiday, is\_tet}{}\\ \at{season\_index}{}}};
+    \draw[lk] (f.west |- cr.east) -- node[lb, above, pos=0.2] {N} node[lb, above, pos=0.8] {1} (cr.east);
+    \draw[lk] (f.east |- cat.west) -- node[lb, above, pos=0.2] {N} node[lb, above, pos=0.8] {1} (cat.west);
+    \draw[lk] (f.east |- dt.west) -- node[lb, above, pos=0.2] {N} node[lb, above, pos=0.8] {1} (dt.west);
+    \draw[lk, dashed, red!60!black] (cr.south) -- node[lb, right] {by \texttt{creator\_id}} (pii.north);
+\end{tikzpicture}

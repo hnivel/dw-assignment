@@ -58,7 +58,7 @@ Reserve & The share of the fund (4\%) held back each month; the reserve of a mon
 
 \subsubsection{Current practice}
 
-Before the DSS, the analyst of the Creator Partnerships team prepares the monthly payout in a spreadsheet from extracts sent by the other teams, and applies one of two simple rules: keep last month's rates, or scale every rate by the same factor so that the total equals the budget. Traffic quotas per segment follow the organic behaviour of the recommender. The approval is given by e-mail, and the payout file is sent to Finance. This practice has four weaknesses that motivate the project: the extracts are inconsistent with each other (different identifiers, time zones and codes); the history of tiers and audits is lost because the CRM overwrites its rows; the simple rules ignore the conflicts described in Section~\ref{sec:problem-conflicts}; and no past payout can be reproduced or explained.
+Before the DSS, the analyst of the Creator Partnerships team prepares the monthly payout in a spreadsheet from extracts sent by the other teams, and applies one of two simple rules: keep last month's rates, or scale every rate by the same factor so that the total equals the budget. Traffic quotas per segment follow the organic behaviour of the recommender. The approval is given by e-mail, and the payout file is sent to Finance. This practice has four weaknesses that motivate the project: the extracts are inconsistent with each other (different identifiers, time zones and codes); the history of tiers is lost because the CRM overwrites its rows, and the revisions of audits do not reach the extracts; the simple rules ignore the conflicts described in Section~\ref{sec:problem-conflicts}; and no past payout can be reproduced or explained.
 
 \subsection{Decision Makers and Stakeholders}
 \label{sec:problem-makers}
@@ -84,7 +84,7 @@ Hoa (Finance) & Finance officer & Owns the fund; pays creators from the approved
 \label{tab:problem-makers}
 \end{table}
 
-The separation between the person who prepares a result and the person who approves it is a control of the organization, not a technical convenience: a payout run moves about 5 billion VND, so the same person must not both calculate and approve it. The decision is therefore taken through consultation: the analyst prepares the result and the approver decides on it.
+The separation between the person who prepares a result and the person who approves it is a control of the organization, not a technical convenience: a payout run moves about 5 billion VND, so the same person must not both calculate and approve it. The decision is therefore taken jointly by two people with separated duties: the analyst prepares the result and the approver decides on it.
 
 The decision affects further stakeholders who do not use the system: the creators, whose income and exposure depend on it; the viewers, whose feed quality depends on the traffic plan; and the source teams, whose data quality determines whether a payout can be approved.
 
@@ -100,7 +100,7 @@ The DSS supports two decisions that recur every month and depend on each other.
     \item \textbf{Pay (after the month).} The RPM of each of the five categories and the top-up of each protected creator. The input is the month's qualified views per creator and category, net of the fraud known at the payment cut-off; the output is the pay of every creator.
 \end{enumerate}
 
-The two decisions form a sequence: the Plan decides the traffic, the traffic produces the views, and the Pay settles the views. The Pay of one month in turn sets the floors and the pay per impression used by the Plan of the following month. A decision on one side therefore changes the conditions of the other, which is the reason why both are supported in one system.
+The two decisions form a sequence: the Plan decides the traffic, the traffic produces the views, and the Pay settles the views. The Pay of one month in turn sets the floors and the pay per impression used by the Plan of the following month. A decision on one side therefore changes the conditions of the other, which is why both are supported in one system.
 
 \subsection{Conflicting Objectives}
 \label{sec:problem-conflicts}
@@ -148,7 +148,7 @@ Stability & Established tiers T1, T2, T3 & The traffic of a tier stays within a 
 \label{tab:problem-fairness}
 \end{table}
 
-An equal split of impressions among all creators is deliberately not a goal: in a dynamic model of creator platforms, fairness-driven heuristics that spread traffic without regard to the capability of creators lead to inefficient ``indiscriminate growth'' \cite{wang26dynamic}. Because impressions are limited, the two components trade off against each other: more stability for established creators leaves fewer impressions for new ones. The DSS does not decide this trade-off on its own; it shows its cost so that the decision makers can choose (Section~\ref{sec:modelmgmt}).
+An equal split of impressions among all creators is deliberately not a goal: in a dynamic model of creator platforms, fairness-driven heuristics that spread traffic without regard to the capability of creators tend to lead to inefficient ``indiscriminate growth'' \cite{wang26dynamic}. Because impressions are limited, the two components trade off against each other: more stability for established creators leaves fewer impressions for new ones. The DSS does not decide this trade-off on its own; it shows its cost so that the decision makers can choose (Section~\ref{sec:modelmgmt}).
 
 \subsection{Expected Goals}
 \label{sec:problem-goals}
@@ -191,17 +191,10 @@ Both & G10. Govern the decision & Every result tied to a frozen snapshot and a p
 \subsection{Characterization of the Decision}
 \label{sec:problem-characterization}
 
-Decisions are commonly classified along the continuum from structured to unstructured \cite{gorry1971framework,turban2005dss}. A structured decision is routine and has a standard solution method; an unstructured one is fuzzy and relies on judgement; between the two lie semistructured decisions, whose solution combines standard procedures with human judgement \cite{turban2005dss} and where, according to Gorry and Scott Morton, interactive computer systems have their greatest potential \cite{gorry1971framework}. The creator allocation decision is \textbf{semistructured}:
+Decisions are commonly classified along a continuum from structured, routine decisions with a standard solution method, to unstructured decisions that rely on judgement; between the two lie semistructured decisions, which combine standard procedures with human judgement \cite{gorry1971framework,turban2005dss}. The creator allocation decision has two tiers that differ in structure:
 
 \begin{itemize}
-    \item its structured part is arithmetic and optimization: given the views, the floors and the budget, the rates that spend the budget exactly with the least top-up can be computed;
-    \item its unstructured part is a matter of judgement: the level of the floor, the minimum share of new creators, the width of the stability band and the acceptable top-up express values of the organization that no model can derive.
-\end{itemize}
-
-The characterization requires care, because the decision has two tiers that differ in structure.
-
-\begin{itemize}
-    \item \textbf{The monthly computation is structured.} Once the policy is fixed (fund, floor ratio, category priorities, bands, minimum share of new creators), the rates, top-ups and traffic quotas follow from the data by a known method: the linear programs compute them exactly every month. This tier could be fully automated, and the DSS automates it.
+    \item \textbf{The monthly computation is structured.} Once the policy is fixed (fund, floor ratio, category priorities, bands, minimum share of new creators), the rates, top-ups and traffic quotas follow from the data by a known method: the linear programs compute them exactly every month. 
     \item \textbf{The choice of the policy is semistructured.} The parameters are the place where judgement enters the model, and that judgement cannot itself be modelled with the available information. First, the goals conflict and the organization has no agreed weights between them: a higher floor protects top creators but costs top-up and deeper rate cuts for everyone else, and more traffic for new creators costs watch time today. Second, relevant factors lie outside the data: relations with key creators, offers of competing platforms, the expected effect of a holiday such as Tết, and the risk of public criticism of a pay cut. Third, the parameters are chosen by a group with separated duties, the analyst proposing and the approver accepting or rejecting.
 \end{itemize}
 
@@ -223,7 +216,7 @@ From the goals and the characterization follow the requirements of the solution:
     \item \textbf{Explanation.} Explain the pay of any creator from views, rates, bonus, top-up and adjustment.
 \end{enumerate}
 
-Table~\ref{tab:problem-tools} compares three ways of meeting these requirements. A spreadsheet is the cheapest and most familiar tool, but a worksheet holds at most 1,048,576 rows while the platform produces about 600 million plays per month, it keeps no row-level history, and its standard solver accepts at most 200 decision variables, whereas the Pay LP has one top-up variable per protected creator. A business intelligence tool such as Power BI connects to the sources and draws dashboards, but it has no built-in optimization and no approval workflow. Only a dedicated DSS provides data, optimization, history and approval together; its cost is the highest of the three, because it must be built. The team accepted this cost, because the decision is recurring and moves a large fund every month.
+Table~\ref{tab:problem-tools} compares three ways of meeting these requirements. A spreadsheet is the cheapest and most familiar tool, but a worksheet holds at most 1,048,576 rows while the platform produces about 600 million plays per month, it keeps no row-level history, and its standard solver accepts at most 200 decision variables, whereas the Pay LP has one top-up variable per protected creator. A business intelligence tool such as Power BI connects to the sources and draws dashboards, but it has no built-in optimization and no approval workflow. Of the three options, only a dedicated DSS is designed to provide data, optimization, history and approval together; its cost is the highest of the three, because it must be built. The team accepted this cost, because the decision is recurring and moves a large fund every month.
 
 \begin{table}[H]
 \centering

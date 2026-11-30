@@ -1,0 +1,28 @@
+\begin{tikzpicture}[
+    box/.style={draw=bkblue, thick, fill=bkblue!8, rounded corners=3pt, font=\figscript, align=center, minimum height=1.05cm, inner sep=3pt},
+    mdl/.style={draw=bkblue, thick, fill=white, rounded corners=2pt, font=\figscript, align=center, text width=3.0cm, inner sep=3pt},
+    act/.style={draw=red!60!black, thick, fill=red!4, rounded corners=3pt, font=\figscript, align=center, minimum height=1.05cm, inner sep=3pt},
+    ar/.style={-{Stealth[length=2mm]}, thick, bkblue},
+    lb/.style={font=\figtiny, text=black!70, align=center}]
+    % pay row
+    \node[font=\figscript\bfseries, anchor=west] at (-0.9,2.75) {After the month: Pay};
+    \node[box, text width=2.5cm] (snap) at (0.3,1.75) {\textbf{Frozen snapshot}\\views, floors, audit adjustments};
+    \node[box, text width=2.5cm] (pol) at (0.3,0.15) {\textbf{Policy version}\\fund, floor, category priorities};
+    \node[mdl] (lp) at (4.1,1.9) {\textbf{Pay LP}: rates and top-ups (recommended)};
+    \node[mdl] (b1) at (4.1,0.95) {\textbf{B1}: keep last month's rates};
+    \node[mdl] (b2) at (4.1,0.15) {\textbf{B2}: same cut for all};
+    \node[box, text width=2.1cm] (runs) at (7.5,1.0) {\textbf{Three runs}\\same inputs, so directly comparable};
+    \node[act, text width=2.35cm] (choose) at (11.2,1.0) {\textbf{Analyst submits one, approver approves, Finance pays}};
+    \draw[ar] (snap.east) -- (lp.west); \draw[ar] (snap.east) -- (b1.west); \draw[ar] (snap.east) -- (b2.west);
+    \draw[ar] (pol.east) -- (lp.west); \draw[ar] (pol.east) -- (b2.west);
+    \draw[ar] (lp.east) -- (runs.west); \draw[ar] (b1.east) -- (runs.west); \draw[ar] (b2.east) -- (runs.west);
+    \draw[ar] (runs.east) -- node[lb, below] {compare,\\explain,\\goal seek} (choose.west);
+    % plan row
+    \node[font=\figscript\bfseries, anchor=west] at (-0.9,-1.25) {Before the next month: Plan};
+    \node[box, text width=2.5cm] (base) at (0.3,-2.1) {\textbf{Approved run + capacity forecast}};
+    \node[mdl] (plp) at (4.1,-2.1) {\textbf{Plan LP}: impressions per segment, what-if curves};
+    \node[act, text width=2.1cm] (papp) at (7.5,-2.1) {\textbf{Approver approves one plan}};
+    \node[box, text width=2.35cm] (rec) at (11.2,-2.1) {\textbf{Recommender} serves the quotas; views become next snapshot};
+    \draw[ar] (base) -- (plp); \draw[ar] (plp) -- (papp); \draw[ar] (papp) -- (rec);
+    \draw[ar, dashed] (choose.south) -- (11.2,-0.65) -| node[lb, pos=0.25, above] {the paid run sets next month's floors and pay per impression} (base.north);
+\end{tikzpicture}

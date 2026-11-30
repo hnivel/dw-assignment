@@ -1,0 +1,30 @@
+\begin{tikzpicture}[x=0.37cm, y=1cm,
+    ev/.style={circle, fill=black!80, inner sep=1.6pt},
+    res/.style={circle, fill=red!65!black, inner sep=2.4pt},
+    tx/.style={font=\figscript, align=left, anchor=west, inner sep=1pt},
+    txr/.style={tx, align=right, anchor=east},
+    dim/.style={font=\figtiny, text=black!60}]
+    % day 0 = 27 Aug; 1 Sep = 5; 3 Sep = 7; 10 Sep = 14; 20 Sep = 24; 1 Oct = 35; 3 Oct = 37; 5 Oct = 39
+    \draw[thick, black!70] (0,0) -- (40,0);
+    \foreach \d in {0,...,40} \draw[black!50] (\d,0) -- (\d,0.08);
+    \foreach \d/\t in {0/27 Aug, 5/1 Sep, 14/10 Sep, 24/20 Sep, 35/1 Oct, 40/6 Oct} \node[dim, below] at (\d,0) {\t};
+    \foreach \d/\t/\a in {7/{$\tau$ August payout, 3 Sep 12:00}/south west, 37/{$\tau$ September payout, 3 Oct 12:00}/south east} {
+        \draw[dashed, bkblue, thick] (\d,0) -- (\d,6.1);
+        \node[font=\figscript\bfseries, text=bkblue, anchor=\a] at (\d,6.1) {\t};}
+    % case 1
+    \node[font=\figscript\bfseries, anchor=west] at (0,5.55) {Case 1: 900 Education views held, then released};
+    \draw[black!40] (0,4.4) -- (40,4.4);
+    \node[ev] at (4,4.4) {}; \node[tx, anchor=south] at (4,4.55) {30 Aug: 900 views};
+    \node[ev] at (7,4.4) {}; \node[tx] at (7.4,3.95) {No audit yet:\\views \textbf{held}};
+    \node[ev] at (14,4.4) {}; \node[tx] at (14.4,4.75) {10 Sep: audit OK, 0\% invalid};
+    \node[res] at (37,4.4) {}; \node[txr] at (36.5,3.95) {900 views \textbf{released}\\and paid at September rates};
+    % case 2
+    \node[font=\figscript\bfseries, anchor=west] at (0,2.75) {Case 2: 2,000 Education views paid, then adjusted};
+    \draw[black!40] (0,1.6) -- (40,1.6);
+    \node[ev] at (2,1.6) {}; \node[tx, anchor=south] at (2,1.75) {29 Aug: 2,000 views};
+    \node[ev] at (4,1.6) {}; \node[txr] at (3.8,1.15) {31 Aug:\\audit OK};
+    \node[ev] at (7,1.6) {}; \node[tx] at (7.6,2.0) {\textbf{paid} at 14,520 VND per 1,000\\(12,100 $\times$ 1.2 bonus)};
+    \node[ev] at (24,1.6) {}; \node[tx] at (24.3,1.15) {20 Sep: revision 2,\\20\% invalid traffic};
+    \node[res] at (37,1.6) {}; \node[txr] at (36.5,1.95) {adjustment $a = -5{,}808$ VND};
+    \node[ev] at (39,1.6) {}; \node[tx, anchor=north west] at (37.4,1.35) {5 Oct: late\\correction;\\$a$ unchanged};
+\end{tikzpicture}

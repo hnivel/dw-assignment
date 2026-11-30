@@ -1,0 +1,39 @@
+\begin{tikzpicture}[
+    ctr/.style={draw=black!45, dashed, rounded corners=4pt, inner sep=5pt},
+    cl/.style={font=\figtiny\ttfamily, text=black!60, anchor=south west, inner sep=1pt, yshift=1pt},
+    sw/.style={draw=bkblue, thick, fill=bkblue!6, rounded corners=3pt, align=left, font=\figscript, inner sep=4pt},
+    db/.style={sw, draw=red!60!black, fill=red!4},
+    src/.style={sw, draw=black!55, fill=black!4},
+    usr/.style={sw, draw=black!70, fill=white, align=center},
+    ar/.style={-{Stealth[length=2.2mm]}, thick, bkblue},
+    rd/.style={-{Stealth[length=2.2mm]}, thick, dashed, black!55},
+    lb/.style={font=\figtiny, text=black!70, fill=white, inner sep=1.2pt, align=center}]
+    \newcommand{\hd}[1]{\textbf{\figfoot #1}\\[1pt]}
+    % browser
+    \node[usr, text width=2.1cm] (b) at (0,0) {\hd{Web browser}Lan, Minh, Hoa\\port 18080};
+    % fe container
+    \node[sw, text width=3.0cm] (ng) at (4.1,0) {\hd{nginx 1.27}serves the built React application; forwards \texttt{/api/} to the backend};
+    \node[ctr, fit=(ng)] (cfe) {}; \node[cl] at (cfe.north west) {fe};
+    % be container
+    \node[sw, text width=3.5cm] (api) at (8.7,0) {\hd{FastAPI on Uvicorn}HTTP API and roles; ETL orchestration; Pay LP and Plan LP (SciPy, HiGHS); world simulator};
+    \node[ctr, fit=(api)] (cbe) {}; \node[cl] at (cbe.north west) {be};
+    % clickhouse container
+    \node[db, text width=3.2cm] (ch) at (14.0,1.9) {\hd{ClickHouse 24.8}warehouse \texttt{dw}: raw, stg, core, mart, results};
+    \node[ctr, fit=(ch)] (cch) {}; \node[cl] at (cch.north west) {clickhouse};
+    % postgres container
+    \node[db, text width=3.2cm] (app) at (14.0,-0.35) {\hd{Application database}\texttt{dss}: snapshots, policies, runs, plans, decision log};
+    \node[src, text width=3.2cm, anchor=north] (pgs) at ([yshift=-0.25cm]app.south) {\hd{Sources S1, S3, S6}video analytics, audits, reference};
+    \node[ctr, fit=(app)(pgs)] (cpg) {}; \node[cl] at (cpg.north west) {postgres (PostgreSQL 16)};
+    % mysql container
+    \node[src, text width=3.2cm, anchor=north] (mys) at ([yshift=-0.55cm]cpg.south) {\hd{Sources S2, S4, S5}content distribution, CRM, Finance};
+    \node[ctr, fit=(mys)] (cmy) {}; \node[cl] at (cmy.north west) {mysql (MySQL 8.0)};
+    % flows
+    \draw[ar, <->] (b) -- node[lb, above=2pt] {HTTP} (cfe);
+    \draw[ar, <->] (cfe) -- node[lb, above=2pt] {\texttt{/api/}} (cbe);
+    \draw[ar] (cbe.north) |- node[lb, pos=0.75, above] {queries with parameters} (cch.west);
+    \draw[ar] (cbe.east) -- node[lb, above=2pt] {transactions} (cpg.west |- cbe.east);
+    \draw[rd] ([xshift=-6mm]cbe.south) |- (cpg.west |- pgs.west);
+    \draw[rd] ([xshift=-6mm]cbe.south) |- node[lb, pos=0.7, below=1pt] {simulator and payment write the sources} (cmy.west);
+    \draw[rd] (cch.east) -- ++(0.45,0) |- node[lb, pos=0.25, rotate=90, anchor=south, yshift=1pt] {ETL reads the sources} (pgs.east);
+    \draw[rd] (cch.east) ++(0.45,0) |- (mys.east);
+\end{tikzpicture}

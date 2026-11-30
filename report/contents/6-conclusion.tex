@@ -17,7 +17,7 @@ Spend exactly the budget against keep the floors of top creators & Two-stage Pay
 \hline
 Short-term watch time against a fair start for new creators & Plan LP: watch time as objective, a minimum number of impressions per new creator and stability bands for the established tiers as constraints, with what-if curves showing the cost of fairness & Plans for March to May guarantee new creators a minimum share between 9.3\% and 10.3\% of impressions while respecting the bands; the February plan is reported as infeasible instead of being forced \\
 \hline
-Pay on time against pay only checked views & Audits kept with their recording time, marts computed as known at the cut-off $\tau$, held views released later, audit adjustments frozen in the snapshot & About 2\% of views are held each month and paid in a later month; past runs are reproduced to the VND \\
+Pay on time against pay only checked views & Audits kept with their recording time, marts computed as known at the cut-off $\tau$, held views released later, audit adjustments frozen in the snapshot & About 2\% of views are held each month and paid in a later month; a rerun of the approved May run reproduces every payout to the VND \\
 \hline
 \end{tabularx}
 \caption{The three conflicts of the business problem and how the DSS addresses them}
@@ -31,10 +31,10 @@ The expected goals of Section~\ref{sec:problem-goals} are met as follows. The go
 The project makes four contributions.
 
 \begin{itemize}
-    \item \textbf{A formulation of creator payout as optimization.} The two-stage Pay LP sets the rate of each content category under a budget equality, floors for protected creators, a priority for Education and a minimum rate, and then keeps the rates stable among the solutions with minimal top-up. The Plan LP applies the idea of fairness as linear constraints on exposure to monthly traffic per creator segment.
+    \item \textbf{A formulation of creator payout as optimization.} The two-stage Pay LP sets the rate of each content category under a budget equality, floors for protected creators, category priority rules set by the business and a minimum rate, and then keeps the rates stable among the solutions with minimal top-up. The Plan LP applies the idea of fairness as linear constraints on exposure to monthly traffic per creator segment.
     \item \textbf{A layered warehouse over six heterogeneous sources.} The raw, stg, core, mart and results layers in ClickHouse integrate three PostgreSQL and three MySQL databases with different naming, time zones, units and codes, keep the creator history as an SCD Type 2 dimension, and keep every audit revision with its recording time.
     \item \textbf{Governance of the hand-over from data to decision.} A frozen snapshot, an immutable policy version, a quality gate that is a precondition for approval, a separation of duties between preparer, approver and payer, and a rerun that reproduces any past run.
-    \item \textbf{A complete, runnable system.} A web application, an HTTP API, 63 automated tests that reproduce every worked example, and a world simulator that replays five months, including a Tết surge, so that the system can be evaluated without real data.
+    \item \textbf{A runnable end-to-end system.} A web application, an HTTP API, 71 automated tests that reproduce every worked example, and a world simulator that replays five months, including a Tết surge, so that the system can be evaluated without real data.
 \end{itemize}
 
 \subsection{Lessons Learned}
@@ -46,7 +46,7 @@ Several concepts of the course proved decisive in practice, sometimes for reason
     \item \textbf{History must be recorded when the data is loaded.} The CRM overwrites the tier, and the audit system revises its verdicts. Without the SCD Type 2 creator dimension and the recording time of each audit, the system could not have known a creator's tier at the start of a month or reproduced a payout after later audits; neither piece of history can be reconstructed from the sources afterwards.
     \item \textbf{Data quality checks tend to be effective when they can block an approval.} The quality gate became effective when the approval of a payout run was made conditional on it; a report of the same checks without that rule would not prevent payment on inconsistent data.
     \item \textbf{Multiple goals need an explicit order.} The goals of the payout have an order: spend the budget and keep the floors first, then minimize top-up, then keep the rates stable. Translating that order into two lexicographic stages, rather than a weighted sum, made each result explainable in the decision makers' own terms.
-    \item \textbf{An infeasible model provides information.} An infeasible plan can look like a defect; the infeasible February plan is in fact the model reporting that last month's rates cannot pay for the surge. Presenting the reason on screen turned the infeasibility into information for the decision.
+    \item \textbf{An infeasible model provides information.} An infeasible plan can look like a defect; the infeasible February plan is the model reporting that last month's rates cannot pay for the surge. Presenting the reason on screen turned the infeasibility into information for the decision.
 \end{itemize}
 
 \subsection{Future Work}

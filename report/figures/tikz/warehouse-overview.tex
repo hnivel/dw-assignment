@@ -1,0 +1,42 @@
+\begin{tikzpicture}[
+    lay/.style={draw=bkblue, thick, fill=bkblue!6, rounded corners=3pt, anchor=north,
+                text width=4.3cm, minimum height=3.5cm, align=left, font=\figscript, inner sep=4pt},
+    src/.style={lay, draw=black!55, fill=black!4},
+    foc/.style={lay, draw=red!60!black, fill=red!5},
+    app/.style={draw=black!55, fill=black!4, rounded corners=3pt, font=\figscript, align=left,
+                text width=10.4cm, inner sep=4pt},
+    ar/.style={-{Stealth[length=2.2mm]}, thick, bkblue},
+    lb/.style={font=\figtiny, text=black!70, fill=white, inner sep=1.5pt}]
+    \newcommand{\hd}[2]{\textbf{\figsmall #1}\hfill{\color{black!60}#2}\\[1pt]}
+    \newcommand{\tb}[1]{\texttt{#1}}
+    % row 1, left to right
+    \node[src] (s) at (0,0) {\hd{Sources}{6 databases}
+        Six teams, six designs.\\[2pt]
+        S1 Video Analytics\\ S2 Content Distribution\\ S3 Trust \& Safety\\ S4 Creator CRM\\ S5 Finance\\ S6 Reference};
+    \node[lay] (r) at (5.7,0) {\hd{raw}{15 tables}
+        Untouched source rows with the batch identifier and copy time.\\[2pt]
+        \tb{raw\_va\_play\_events}\\ \tb{raw\_ts\_audit\_results}\\ \tb{raw\_crm\_creator}\\ {\color{black!60}and twelve more}};
+    \node[lay] (g) at (11.4,0) {\hd{stg}{15 views, 3 helpers}
+        One cleaning view per raw table; rows that cannot load are set aside.\\[2pt]
+        \tb{stg\_va\_*}, \tb{stg\_cd\_*}, \tb{stg\_ts\_*},\\ \tb{stg\_crm\_*}, \tb{stg\_fin\_*}, \tb{stg\_ref\_*}\\ \tb{stg\_rejected}, \tb{etl\_batch\_count}};
+    % row 2, right to left
+    \node[foc] (c) at (11.4,-4.3) {\hd{core}{16 tables}
+        Star schema; facts carry the creator version valid on their day.\\[2pt]
+        \tb{fact\_creator\_category\_daily}\\ \tb{fact\_fraud\_audit\_version}\\ \tb{dim\_creator} (SCD Type 2)\\ \tb{dim\_category}, \tb{dim\_date}, \tb{dim\_video}};
+    \node[lay] (m) at (5.7,-4.3) {\hd{mart}{4 tables}
+        Monthly model inputs, frozen per snapshot.\\[2pt]
+        \tb{mart\_creator\_category\_month}\\ \tb{mart\_creator\_month}\\ \tb{mart\_segment\_month}\\ \tb{mart\_dq\_result} (quality gate)};
+    \node[lay] (x) at (0,-4.3) {\hd{results}{6 tables}
+        Written per run or plan and never overwritten.\\[2pt]
+        \tb{dss\_run\_category\_rpm}\\ \tb{dss\_run\_creator\_payout}\\ \tb{dss\_kpi\_result}\\ \tb{dss\_settlement\_ledger}};
+    \node[app, anchor=north] (a) at (2.85,-8.25) {\textbf{Application database (PostgreSQL).} Users, snapshots, policy versions, gate limits, payout runs, plans and the decision log; the warehouse queries receive their identifiers as parameters.};
+    % flows
+    \draw[ar] (s.east |- 0,-1.75) -- node[lb, above=1pt] {as of $\tau$} (r.west |- 0,-1.75);
+    \draw[ar] (r.east |- 0,-1.75) -- node[lb, above=1pt] {clean} (g.west |- 0,-1.75);
+    \draw[ar] (g.south) -- node[lb, right=1pt] {load} (c.north);
+    \draw[ar] (c.west |- 0,-6.05) -- node[lb, above=1pt] {freeze} (m.east |- 0,-6.05) ;
+    \draw[ar] (m.west |- 0,-6.05) -- node[lb, above=1pt] {solve} (x.east |- 0,-6.05);
+    \draw[ar, dashed, red!60!black] (x.north) -- node[lb, right=1pt, align=left] {approved run paid;\\payslips written to S5} (s.south);
+    \draw[dashed, black!55] (a.north -| x.south) -- (x.south);
+    \draw[dashed, black!55] (a.north -| m.south) -- (m.south);
+\end{tikzpicture}
