@@ -7,12 +7,23 @@ CREATE TABLE app_user (
     role          TEXT NOT NULL CHECK (role IN ('ANALYST', 'APPROVER', 'FINANCE'))
 );
 
+CREATE TABLE dq_rule_set (                            -- business limits of gate checks 3, 4, 5; immutable versions
+    version                INT PRIMARY KEY,
+    unmapped_max_share     NUMERIC(9,6) NOT NULL CHECK (unmapped_max_share BETWEEN 0 AND 1),     -- DQ_UNMAPPED
+    reserve_max_ratio      NUMERIC(9,6) NOT NULL CHECK (reserve_max_ratio BETWEEN 0 AND 1),      -- DQ_BUDGET
+    fund_change_max_ratio  NUMERIC(9,6) NOT NULL CHECK (fund_change_max_ratio >= 0),             -- DQ_BUDGET
+    pending_max_share      NUMERIC(9,6) NOT NULL CHECK (pending_max_share BETWEEN 0 AND 1),      -- DQ_PENDING
+    created_by             TEXT NOT NULL REFERENCES app_user,
+    created_at             TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE input_snapshot (
     snapshot_id      TEXT PRIMARY KEY,                 -- SNAP-202609-01
     month_key        INT NOT NULL,                     -- yyyymm
     audit_as_of      TIMESTAMPTZ NOT NULL,             -- tau
     dq_passed        BOOLEAN,                          -- NULL = checks not run yet
     dq_report        JSONB,
+    dq_rule_version  INT REFERENCES dq_rule_set,       -- business limits used by the gate
     created_by       TEXT NOT NULL REFERENCES app_user,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -27,7 +38,7 @@ CREATE TABLE policy (                                 -- Pay and Plan settings; 
     distributable_vnd   NUMERIC(18,0) GENERATED ALWAYS AS (ROUND(fund_vnd * (1 - reserve_ratio))) STORED,  -- B
     floor_ratio         NUMERIC(9,6)  NOT NULL CHECK (floor_ratio BETWEEN 0 AND 1),     -- F_i = floor_ratio x last pay
     min_videos          INT           NOT NULL CHECK (min_videos >= 0),                 -- n_min
-    edu_multiplier      NUMERIC(9,6)  NOT NULL CHECK (edu_multiplier >= 0),             -- r_EDU >= mu r_GEN
+    category_rules      JSONB         NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(category_rules) = 'array'),  -- r_category >= ratio r_reference
     rpm_min_vnd         NUMERIC(18,4) NOT NULL CHECK (rpm_min_vnd >= 0),                -- r_min
     bonus_max_ratio     NUMERIC(9,6)  NOT NULL CHECK (bonus_max_ratio BETWEEN 0 AND 1), -- beta_max
     cr_low_ratio        NUMERIC(9,6)  NOT NULL,                                         -- CR_0

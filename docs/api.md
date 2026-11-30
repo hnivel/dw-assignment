@@ -29,6 +29,8 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | POST | `/api/etl/{month_key}` | Analyst | Load the sources as of the month's cut-off |
 | GET | `/api/etl/{month_key}/layers` | any | Row counts per layer and source, and unresolved rejects |
 | POST | `/api/snapshots` | Analyst | Freeze a month and run the quality gate |
+| GET | `/api/dq-rules` | any | Versions of the business limits of the quality gate, newest first |
+| POST | `/api/dq-rules` | Approver, Finance | Save a new version of the business limits |
 | GET | `/api/policies` | any | Policy versions, optionally of one month |
 | POST | `/api/policies` | Analyst | Save a new policy version |
 | POST | `/api/runs` | Analyst | Calculate the three payout scenarios |
@@ -125,13 +127,18 @@ Response:
 
 ### POST /api/snapshots (Analyst)
 
-Body: `{"month_key": 202606}`. Builds the month's marts as known at the cut-off τ (Q1, Q2), runs the six checks of the quality gate (Q9) and records the snapshot. Response:
+Body: `{"month_key": 202606}`. Builds the month's marts as known at the cut-off τ (Q1, Q2), runs the six checks of the quality gate (Q9) with the latest version of the business limits, and records the snapshot and that version (`dq_rule_version`). Response:
 
 ```json
 {"snapshot_id": "SNAP-202606-01", "month_key": 202606, "audit_as_of": "2026-07-03T12:00:00Z", "dq_passed": true,
  "dq_report": [{"check_id": "DQ_BUDGET", "check_name": "Reasonable budget", "target_table": "fact_fund_budget_month",
-                "metric_value": 0.0, "threshold": 0.0, "status": "PASS", "details": "..."}]}
+                "metric_value": 0.0, "threshold": 0.0, "status": "PASS", "details": "..."}],
+ "dq_rule_version": 1}
 ```
+
+### GET /api/dq-rules and POST /api/dq-rules (Approver or Finance)
+
+The limits of the three business checks of the gate, as immutable versions. Body of the POST (all required): `unmapped_max_share` (0 to 1, check 3), `reserve_max_ratio` (0 to 1, check 4), `fund_change_max_ratio` (≥ 0, check 4), `pending_max_share` (0 to 1, check 5). Response `{"version": 2}`; the Analyst receives HTTP 403. The checks 1, 2 and 6 are technical and have fixed limits.
 
 ## 5. Policies
 
@@ -150,7 +157,7 @@ Saves a new version of the month's policy. Body (all fields required):
 | `reserve_ratio` | 0 to 1 | Reserve held back for late fraud |
 | `floor_ratio` | 0 to 1 | Floor as a share of the mean pay of the last three months |
 | `min_videos` | integer ≥ 0 | Videos in the month to be protected |
-| `edu_multiplier` | ≥ 0 | r_EDU ≥ multiplier × r_GENERAL |
+| `category_rules` | list of `{category, reference, ratio}`, two different categories, ratio > 0 | Priority rules r_category ≥ ratio × r_reference; may be empty |
 | `rpm_min_vnd` | ≥ 0 | Minimum rate per 1,000 views |
 | `bonus_max_ratio` | 0 to 1 | Largest engagement bonus |
 | `cr_low_ratio`, `cr_high_ratio` | 0 to 1, low < high | Completion range mapped to the bonus |
@@ -179,7 +186,7 @@ Compares the month's feasible runs. Response:
 | Key | Content |
 | --- | --- |
 | `runs` | `run_id`, `scenario`, `status`, `solver_status`, `snapshot_id`, `policy_id`, `policy_version` |
-| `kpis` | Q5: `kpi_name`, `run_id`, `value` for `budget_accuracy`, `merit_share`, `floor_violations`, `protected_creators`, `creators_paid`, `edu_general_ratio`, `max_rpm_change` |
+| `kpis` | Q5: `kpi_name`, `run_id`, `value` for `budget_accuracy`, `merit_share`, `floor_violations`, `protected_creators`, `creators_paid`, `category_rules_broken`, `max_rpm_change` |
 | `rpm` | Q5: `category_code`, `run_id`, `rpm_prev_vnd`, `rpm_vnd`, `rpm_change` |
 | `income` | Q6: per run and tier, and per run and dominant category: `creators`, `median_change`, `p10_change`, `below_floor` |
 

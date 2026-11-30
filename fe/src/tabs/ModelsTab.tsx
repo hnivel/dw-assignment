@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { App, Button } from 'antd'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
-import { format, monthName, PAYOUT_RULES, PLAN_POLICY } from '../format'
+import { format, formatCategoryRules, monthName, PAYOUT_RULES, PLAN_POLICY } from '../format'
 import { PageHead, ResultPill, Section, StatusPill, useAction } from '../ui'
 import type { MonthOverview, TabProps } from './types'
 
@@ -64,7 +64,8 @@ export function ModelsTab({ month, version, refresh }: TabProps) {
       <Section title="Policy versions" sub={monthName(month)} flush>
         <DataTable rows={overview?.policies ?? []} empty="No policy" columns={[
           { key: 'version', title: 'Version', kind: 'int' },
-          ...[...PLAN_POLICY, ...PAYOUT_RULES.slice(0, 2)].map((f) => ({ key: f.key, title: f.title, kind: f.percent ? 'share' as const : 'num' as const })),
+          ...[...PLAN_POLICY, ...PAYOUT_RULES.slice(0, 1)].map((f) => ({ key: f.key, title: f.title, kind: f.percent ? 'share' as const : 'num' as const })),
+          { key: 'category_rules', title: 'Category priorities', render: (r) => formatCategoryRules(r.category_rules) },
           'created_by', 'created_at',
         ]} />
       </Section>

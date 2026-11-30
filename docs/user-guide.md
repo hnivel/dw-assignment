@@ -55,7 +55,7 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 | Tier table: Reaches at most, of last month | u_s per tier: the tier receives at most this multiple of last month's impressions (120% for each tier) |
 | Tier table: Minimum share of all traffic | σ_s per tier: the tier receives at least this share of all impressions of the month (0%, inactive). Unlike ψ_s, this floor does not shrink when the tier loses traffic, so it prevents a tier from losing its traffic over many months. |
 | *Payout rules* (collapsed): Videos per month to count as active | n_min: a Tier 1 creator must publish at least this many videos in the month to be protected (8) |
-| Education rate vs General, at least × | μ: the Education rate is at least μ times the General rate (1.2) |
+| *Category priorities* (collapsed): rules "Category at least × of another category" | Each rule keeps the rate of one category at least a multiple of another category's rate (default: Education at least 1.2 × General). Rules can be added for any pair of categories or removed; with no rule, no category is favoured |
 | Lowest rate per 1,000 views (VND) | r_min (5,000) |
 | Largest engagement bonus | β_max (20%) |
 | Bonus starts at completion of / Full bonus at completion of | CR_0 and CR_1: the bonus grows linearly from 0 at CR_0 to β_max at CR_1 average completion (30% and 70%) |
@@ -109,10 +109,12 @@ The table *What the month delivered* gives, per group, the number of creators, o
 | --- | --- | --- | --- |
 | Events whose creator is not known yet | Rows set aside because their video or creator is unknown | 0 | Warning |
 | View counts agree between loading layers | Number of disagreements among three layer identities (rows received = accepted + set aside; views per video = views per creator; mart views add up) | 0 | Fail |
-| Views on videos without a known category | Share of the month's views on videos with an unknown category code | 2% | Fail |
-| The fund for the month is set and reasonable | Number of problems among: no budget, reserve outside 0 to 10%, fund more than 30% away from last month's | 0 | Fail |
-| Views still waiting for fraud checks | Share of the month's qualified views held because their day has no audit yet | 10% | Warning |
+| Views on videos without a known category | Share of the month's views on videos with an unknown category code | Business limit (2%) | Fail |
+| The fund for the month is set and reasonable | Number of problems among: no budget, reserve above its business limit (10%), fund further from last month's than its business limit (30%) | 0 | Fail |
+| Views still waiting for fraud checks | Share of the month's qualified views held because their day has no audit yet | Business limit (10%) | Warning |
 | Duplicate lines in payout calculations | Creators appearing twice in a payout run | 0 | Fail |
+
+**Business limits of the quality gate.** The limits of the three business checks (unknown category share, reserve, change of the fund, views waiting for audits), saved as versions. Minh (Approver) or Hoa (Finance) edits them and presses *Save as new version*; the new version applies the next time a month is frozen, and the gate table shows which version each limit came from. The technical checks (1, 2 and 6) keep fixed limits.
 
 **Rows set aside.** Per source and reason (*Creator not known yet*, *Invalid date*, *Unknown code*, *Invalid amount*), the number of rows waiting for a fix in the source; they are retried automatically by every later load.
 
@@ -158,7 +160,7 @@ For each, the result, the status, the available actions, and after *Reproduce th
 | Largest rate change vs last month | The largest relative change of any category rate |
 | Protected creators | Number of protected creators |
 | Creators paid | Creators with a positive pay |
-| Education rate ÷ General rate | Must be at least μ |
+| Category priority rules broken | Number of the policy's priority rules that the approach's rates break; 0 for the recommended split |
 
 **Rate per 1,000 views.** A bar chart per category: last month's rate and the rate of each approach, in VND.
 

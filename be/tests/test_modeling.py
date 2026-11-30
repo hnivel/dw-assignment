@@ -61,7 +61,7 @@ PAY = PayInputs(
     rates_prev={"ENT": 10_000, "EDU": 12_000, "GENERAL": 10_000},
     budget=48_000_000,
     floor_ratio=0.9,
-    edu_multiplier=1.2, rate_min=5_000, topup_tolerance=0.01,
+    category_rules=[{"category": "EDU", "reference": "GENERAL", "ratio": 1.2}], rate_min=5_000, topup_tolerance=0.01,
 )
 
 

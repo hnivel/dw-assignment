@@ -14,6 +14,10 @@ pytestmark = pytest.mark.skipif(os.environ.get("DSS_INTEGRATION") != "1", reason
 
 ANALYST, APPROVER, FINANCE = ({"X-User": u} for u in ("analyst", "approver", "finance"))
 MONTH = 202603
+POLICY_FIELDS = {"fund_vnd", "reserve_ratio", "floor_ratio", "min_videos", "category_rules", "rpm_min_vnd",
+                 "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio", "topup_tolerance", "psi_t1", "psi_t2", "psi_t3",
+                 "upper_band_t1", "upper_band_t2", "upper_band_t3", "min_share_t1", "min_share_t2",
+                 "min_share_t3", "d_min"}
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +43,23 @@ def test_months_after_bootstrap(api):
     assert not flags[MONTH]["simulated"] and not flags[MONTH]["payout_approved"]
 
 
+def test_quality_rules_are_set_by_business_roles(api):
+    limits = {"unmapped_max_share": 0.03, "reserve_max_ratio": 0.10, "fund_change_max_ratio": 0.35,
+              "pending_max_share": 0.10}
+    assert api.post("/api/dq-rules", json=limits, headers=ANALYST).status_code == 403
+    saved = api.post("/api/dq-rules", json=limits, headers=FINANCE)
+    assert saved.status_code == 200
+    assert api.get("/api/dq-rules").json()[0]["version"] == saved.json()["version"]
+
+
+def test_policy_accepts_priority_rules_between_any_categories(api, policy):
+    body = {k: v for k, v in policy.items() if k in POLICY_FIELDS} | {"month_key": MONTH}
+    bad = body | {"category_rules": [{"category": "EDU", "reference": "EDU", "ratio": 1.2}]}
+    assert api.post("/api/policies", json=bad, headers=ANALYST).status_code == 422
+    good = body | {"category_rules": [{"category": "TECH", "reference": "ENT", "ratio": 1.1}]}
+    assert api.post("/api/policies", json=good, headers=ANALYST).status_code == 200
+
+
 def test_monthly_cycle(api, policy):
     ref = {"month_key": MONTH, "policy_id": policy["policy_id"], "policy_version": policy["version"]}
     plan = api.post("/api/exposure/plans", headers=ANALYST, json=ref).json()
@@ -54,6 +75,7 @@ def test_monthly_cycle(api, policy):
 
     snapshot = api.post("/api/snapshots", json={"month_key": MONTH}, headers=ANALYST).json()
     assert snapshot["dq_passed"] is True
+    assert snapshot["dq_rule_version"] == api.get("/api/dq-rules").json()[0]["version"]
     runs = api.post("/api/runs", headers=ANALYST, json={"snapshot_id": snapshot["snapshot_id"],
                                                         "policy_id": policy["policy_id"],
                                                         "policy_version": policy["version"]}).json()["run_ids"]
@@ -63,6 +85,7 @@ def test_monthly_cycle(api, policy):
     kpis = {(k["run_id"], k["kpi_name"]): k["value"] for k in api.get(f"/api/months/{MONTH}/compare").json()["kpis"]}
     assert kpis[(dss_run, "budget_accuracy")] == pytest.approx(1.0, abs=1e-11)   # to the VND
     assert kpis[(dss_run, "floor_violations")] == 0
+    assert kpis[(dss_run, "category_rules_broken")] == 0
 
     top = api.get(f"/api/runs/{dss_run}/creators?limit=1").json()[0]
     assert api.get(f"/api/runs/{dss_run}/creators/{top['creator_id']}").json()

@@ -1,34 +1,40 @@
 \section{Model Management}
 
 %---------------------------------------------------------
-\begin{frame}{Model base, model directory and model execution}
-    \small
-    \begin{tabular}{@{}p{0.15\textwidth}p{0.2\textwidth}p{0.3\textwidth}p{0.25\textwidth}@{}}
-        \toprule
-        \textbf{Model} & \textbf{Decides} & \textbf{Inputs} & \textbf{Outputs} \\
-        \midrule
-        Pay LP & $r_c$, $u_i$ & $v_{ic}$, $a_i$, $F_i$, $P$, $q_c$ from the marts & \texttt{payout\_run}; rates, payouts, KPIs \\
-        B1 keep rates & nothing ($r_c = q_c$) & $v_{ic}$, $a_i$, $q_c$ & same tables, own scenario \\
-        B2 same cut & one factor $k$ & $v_{ic}$, $a_i$, $q_c$, $B_t$ & same tables, own scenario \\
-        Plan LP & $x_s$ & $L_s$, $w_s$, $p_s$ of last month, capacity $T$, protected creators & \texttt{exposure\_plan}; plan segments \\
-        \bottomrule
-    \end{tabular}
+\begin{frame}{Model base and model execution: one month of decisions}
+    \centering
+    \begin{tikzpicture}[
+        box/.style={draw=BKTemplate, thick, fill=BKTemplate!8, rounded corners=3pt, font=\scriptsize, align=center, minimum height=1.05cm, inner sep=3pt},
+        mdl/.style={draw=BKTemplate, thick, fill=white, rounded corners=2pt, font=\scriptsize, align=center, text width=2.6cm, inner sep=2pt},
+        act/.style={draw=red!60!black, thick, fill=red!4, rounded corners=3pt, font=\scriptsize, align=center, minimum height=1.05cm, inner sep=3pt},
+        ar/.style={-{Stealth[length=2mm]}, thick, BKTemplate},
+        lb/.style={font=\tiny, text=black!70, align=center}]
+        % pay row
+        \node[font=\scriptsize\bfseries, anchor=west] at (-0.9,2.35) {After the month: Pay};
+        \node[box, text width=2.2cm] (snap) at (0.3,1.6) {\textbf{Frozen snapshot}\\views, floors, audit adjustments};
+        \node[box, text width=2.2cm] (pol) at (0.3,0.25) {\textbf{Policy version}\\fund, floor, category priorities};
+        \node[mdl] (lp) at (4.0,1.75) {\textbf{Pay LP}: rates and top-ups (recommended)};
+        \node[mdl] (b1) at (4.0,0.95) {\textbf{B1}: keep last month's rates};
+        \node[mdl] (b2) at (4.0,0.25) {\textbf{B2}: same cut for all};
+        \node[box, text width=2.1cm] (runs) at (7.2,1.0) {\textbf{Three runs}\\same inputs, so directly comparable};
+        \node[act, text width=2.35cm] (choose) at (11.0,1.0) {\textbf{Analyst submits one, approver approves, Finance pays}};
+        \draw[ar] (snap.east) -- (lp.west); \draw[ar] (snap.east) -- (b1.west); \draw[ar] (snap.east) -- (b2.west);
+        \draw[ar] (pol.east) -- (lp.west); \draw[ar] (pol.east) -- (b2.west);
+        \draw[ar] (lp.east) -- (runs.west); \draw[ar] (b1.east) -- (runs.west); \draw[ar] (b2.east) -- (runs.west);
+        \draw[ar] (runs.east) -- node[lb, below] {compare,\\explain,\\goal seek} (choose.west);
+        % plan row
+        \node[font=\scriptsize\bfseries, anchor=west] at (-0.9,-0.85) {Before the next month: Plan};
+        \node[box, text width=2.2cm] (base) at (0.3,-1.7) {\textbf{Approved run + capacity forecast}};
+        \node[mdl] (plp) at (4.0,-1.7) {\textbf{Plan LP}: impressions per segment, what-if curves};
+        \node[act, text width=2.1cm] (papp) at (7.2,-1.7) {\textbf{Approver approves one plan}};
+        \node[box, text width=2.35cm] (rec) at (11.0,-1.7) {\textbf{Recommender} serves the quotas; views become next snapshot};
+        \draw[ar] (base) -- (plp); \draw[ar] (plp) -- (papp); \draw[ar] (papp) -- (rec);
+        \draw[ar, dashed] (choose.south) -- (11.0,-0.5) -| node[lb, pos=0.25, above] {the paid run sets next month's floors and pay per impression} (base.north);
+    \end{tikzpicture}
 
-    \vspace{0.3cm}
-    \begin{columns}[T]
-        \begin{column}{0.48\textwidth}
-            \begin{block}{Execution}
-                \small
-                DSS, B2 and B1 run on \textbf{one frozen snapshot}, so they are directly comparable.
-            \end{block}
-        \end{column}
-        \begin{column}{0.48\textwidth}
-            \begin{block}{Linking}
-                \small
-                Plan traffic becomes the views Pay settles; paid amounts set next month's floors.
-            \end{block}
-        \end{column}
-    \end{columns}
+    \vspace{0.15cm}
+    \raggedright\scriptsize
+    Every run stores its snapshot and policy version, so any run can be recomputed exactly.
 \end{frame}
 
 %---------------------------------------------------------

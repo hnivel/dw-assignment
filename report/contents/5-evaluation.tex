@@ -126,7 +126,7 @@ Three observations follow from the table.
 \begin{enumerate}
     \item \textbf{Only the Pay LP meets both hard goals in every month.} The Pay LP spends exactly 100.00\% of the budget and leaves no protected creator below the floor. B2 same cut for all also spends the budget exactly, because its single factor is chosen for that purpose, but it breaks between 42 and 79 floors per month, because a uniform cut ignores which creators are protected. B1 keep rates never spends the budget exactly: it overspends by 26.58\% in the Tết month and underspends by up to 8.14\% in March, and it breaks floors in every month with protected creators (10 in February and between 54 and 82 from March onwards), because last month's rates do not adapt to the views of protected creators.
     \item \textbf{The price of the floors is a larger rate change and a small top-up.} The Pay LP changes some category rates more than B2 does (28.2\% against 21.0\% in February), because the second stage keeps rates as close to last month as possible only among the solutions with minimal top-up. Its share of pay earned on views stays between 92.1\% and 100\%; the remaining top-up amounts to about 141 million VND in February, 91 million in March, 393 million in April and 165 million in May, on a budget of 5.0 billion VND.
-    \item \textbf{The Education priority is enforced only by the Pay LP.} The ratio of the Education rate to the General rate is at least $\mu = 1.2$ in every Pay LP run. The baselines inherit last month's ratio: in January, when the reference rates of the first month are equal for all categories, both baselines pay Education at the same rate as General (ratio 1.00), which violates the policy.
+    \item \textbf{The category priority rules are enforced only by the Pay LP.} With the default rule of the policy (Education at least 1.2 times General), the ratio of the Education rate to the General rate is at least 1.2 in every Pay LP run. The baselines inherit last month's ratio: in January, when the reference rates of the first month are equal for all categories, both baselines pay Education at the same rate as General (ratio 1.00), which violates the policy.
 \end{enumerate}
 
 January has no protected creators, because no creator was paid in December, so no floor can be broken in that month; the comparison of floors is meaningful from February onwards. Figure~\ref{fig:eval-floors} shows the number of protected creators below their floor per scenario.
@@ -226,11 +226,11 @@ Events without a known creator & 0 & WARN & 6 & 6 & 6 & 6 & 11 \\
 \hline
 View counts consistent between layers & 0 & FAIL & 0 & 0 & 0 & 0 & 0 \\
 \hline
-Unmapped categories & 2\% & FAIL & 0.37\% & 0.46\% & 0.50\% & 0.46\% & 0.48\% \\
+Unmapped categories & 2\% (business) & FAIL & 0.37\% & 0.46\% & 0.50\% & 0.46\% & 0.48\% \\
 \hline
 Reasonable budget & 0 & FAIL & 0 & 0 & 0 & 0 & 0 \\
 \hline
-Pending-audit share & 10\% & WARN & 1.98\% & 2.09\% & 1.86\% & 2.09\% & 1.73\% \\
+Pending-audit share & 10\% (business) & WARN & 1.98\% & 2.09\% & 1.86\% & 2.09\% & 1.73\% \\
 \hline
 Duplicate run identifiers & 0 & FAIL & 0 & 0 & 0 & 0 & 0 \\
 \hline

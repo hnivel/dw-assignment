@@ -15,6 +15,7 @@ from .exposure import (PlanError, baseline_with_limit, budget_sensitivity, creat
                        review, what_if)
 from .payout import RunError, create_runs, goal_seek_floor, goal_seek_fund, pay, rerun
 from .snapshot import approved_run_id, create_snapshot
+from .solver import CATEGORIES
 from .workflow import WorkflowError, change_status
 
 app = FastAPI(title="Creator Resource Allocation DSS")
@@ -38,6 +39,12 @@ def require_role(role: str):
 
 require_analyst = require_role("ANALYST")
 require_finance = require_role("FINANCE")
+
+
+def require_business(user: dict = Depends(current_user)) -> dict:
+    if user["role"] not in ("APPROVER", "FINANCE"):
+        raise HTTPException(403, "Only the approver or Finance can change the business limits of the quality gate")
+    return user
 
 
 @app.get("/api/users")
@@ -134,13 +141,43 @@ def post_snapshot(body: SnapshotIn, user: dict = Depends(require_analyst)):
     return create_snapshot(body.month_key, user["user_id"])
 
 
+class DqRulesIn(BaseModel):
+    unmapped_max_share: float = Field(ge=0, le=1)
+    reserve_max_ratio: float = Field(ge=0, le=1)
+    fund_change_max_ratio: float = Field(ge=0)
+    pending_max_share: float = Field(ge=0, le=1)
+
+
+@app.get("/api/dq-rules")
+def get_dq_rules():
+    with app_db() as conn:
+        return conn.execute("SELECT * FROM dq_rule_set ORDER BY version DESC").fetchall()
+
+
+@app.post("/api/dq-rules")
+def post_dq_rules(body: DqRulesIn, user: dict = Depends(require_business)):
+    with app_db() as conn:
+        version = conn.execute("INSERT INTO dq_rule_set (version, unmapped_max_share, reserve_max_ratio, "
+                               "fund_change_max_ratio, pending_max_share, created_by) "
+                               "SELECT coalesce(max(version), 0) + 1, %(unmapped_max_share)s, %(reserve_max_ratio)s, "
+                               "%(fund_change_max_ratio)s, %(pending_max_share)s, %(user)s FROM dq_rule_set "
+                               "RETURNING version", body.model_dump() | {"user": user["user_id"]}).fetchone()["version"]
+    return {"version": version}
+
+
+class CategoryRule(BaseModel):
+    category: str
+    reference: str
+    ratio: float = Field(gt=0)
+
+
 class PolicyIn(BaseModel):
     month_key: int
     fund_vnd: float = Field(gt=0)
     reserve_ratio: float = Field(ge=0, le=1)
     floor_ratio: float = Field(ge=0, le=1)
     min_videos: int = Field(ge=0)
-    edu_multiplier: float = Field(ge=0)
+    category_rules: list[CategoryRule] = []
     rpm_min_vnd: float = Field(ge=0)
     bonus_max_ratio: float = Field(ge=0, le=1)
     cr_low_ratio: float = Field(ge=0, le=1)
@@ -169,6 +206,9 @@ def get_policies(month: int | None = None):
 def post_policy(body: PolicyIn, user: dict = Depends(require_analyst)):
     if body.cr_low_ratio >= body.cr_high_ratio:
         raise HTTPException(422, "CR_0 must be below CR_1")
+    for rule in body.category_rules:
+        if rule.category not in CATEGORIES or rule.reference not in CATEGORIES or rule.category == rule.reference:
+            raise HTTPException(422, f"A priority rule needs two different categories among {', '.join(CATEGORIES)}")
     policy_id, version = create_policy(body.month_key, user["user_id"], **body.model_dump(exclude={"month_key"}))
     return {"policy_id": policy_id, "version": version}
 
@@ -302,11 +342,11 @@ MODELS = [
                   "minimise delta, the largest relative change of r_c against last month's rate q_c.",
      "constraints": ["sum_c r_c V_c / 1000 + sum_i u_i + sum_i a_i = B",
                      "for protected i: sum_c r_c v_ic / 1000 + u_i + a_i >= F_i",
-                     "r_EDU >= mu r_GENERAL", "r_c >= r_min", "u_i >= 0"],
+                     "for each priority rule: r_category >= ratio x r_reference", "r_c >= r_min", "u_i >= 0"],
      "inputs": ["V_c, v_ic: weighted qualified views (Q3)", "a_i: audit adjustment frozen in the snapshot (Q2)",
-                "F_i = floor_ratio x last month's pay (Q2, Q3)", "q_c: last month's approved rates"],
-     "parameters": ["fund_vnd", "reserve_ratio (B = fund x (1 - reserve))", "floor_ratio", "min_videos",
-                    "edu_multiplier (mu)", "rpm_min_vnd (r_min)", "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio",
+                "F_i = floor_ratio x mean pay of the paid months among the last three (Q2, Q3)", "q_c: last month's approved rates"],
+     "parameters": ["fund_vnd", "reserve_ratio (B = fund x (1 - reserve) + reserve held back last month)", "floor_ratio", "min_videos",
+                    "category_rules (priority rules between categories)", "rpm_min_vnd (r_min)", "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio",
                     "topup_tolerance (epsilon)"],
      "outputs": ["dss_run_category_rpm", "dss_run_creator_category", "dss_run_creator_payout", "dss_kpi_result"],
      "model_management": ["goal-seek the largest floor ratio within a top-up limit", "goal-seek the smallest budget that limits the largest rate cut"]},

@@ -1,12 +1,38 @@
 \section{Architecture and Data Management}
 
 %---------------------------------------------------------
-\begin{frame}{DSS architecture: from six sources to one decision}
+\begin{frame}{DSS architecture: who uses which part}
     \centering
-    \includegraphics[width=0.8\textwidth]{Image/4-DataManagement/architecture.png}
-
-    \raggedright\small
-    Three subsystems: \textbf{data management} (ClickHouse warehouse), \textbf{model management} (LPs, policies and runs in PostgreSQL) and the \textbf{user interface} for the three decision makers.
+    \begin{tikzpicture}[
+        src/.style={draw=black!45, fill=black!4, rounded corners=2pt, font=\scriptsize, minimum width=2.6cm, minimum height=0.48cm, inner sep=2pt},
+        sub/.style={draw=BKTemplate, thick, fill=BKTemplate!8, rounded corners=3pt, font=\scriptsize, align=center, text width=4.3cm, minimum height=1.25cm, inner sep=3pt},
+        usr/.style={draw=red!60!black, thick, fill=red!4, rounded corners=3pt, font=\scriptsize, align=left, text width=3.9cm, minimum height=1.15cm, inner sep=3pt},
+        ar/.style={-{Stealth[length=2mm]}, thick, BKTemplate},
+        lb/.style={font=\tiny, text=black!70, align=center}]
+        % sources
+        \node[font=\scriptsize\bfseries] at (0,2.45) {Six source databases};
+        \foreach \t [count=\k] in {S1 Video Analytics, S2 Content Distribution, S3 Trust \& Safety, S4 Creator CRM, S5 Finance, S6 Reference}
+            \node[src] (s\k) at (0,2.45-0.6*\k) {\t};
+        % subsystems
+        \node[font=\scriptsize\bfseries] at (5.2,2.45) {The DSS};
+        \node[sub] (ui) at (5.2,1.5) {\textbf{User interface}\\one page per step: Plan, Recommender,\\Pay (Month data, Payouts), Review, Models};
+        \node[sub] (mm) at (5.2,-0.05) {\textbf{Model management} (PostgreSQL)\\Pay LP, Plan LP, baselines B1, B2;\\policy versions, runs, approvals, log};
+        \node[sub] (dm) at (5.2,-1.6) {\textbf{Data management} (ClickHouse)\\raw $\to$ stg $\to$ core $\to$ mart $\to$ results;\\quality gate};
+        % users
+        \node[font=\scriptsize\bfseries] at (10.4,2.45) {Decision makers};
+        \node[usr] (lan) at (10.4,1.5) {\textbf{Lan, Analyst}\\sets the policy, loads and freezes the month, calculates plan and payouts, submits};
+        \node[usr] (minh) at (10.4,0.05) {\textbf{Minh, Approver}\\approves or rejects one plan and one payout run per month; sets gate limits};
+        \node[usr] (hoa) at (10.4,-1.4) {\textbf{Hoa, Finance}\\pays the approved run; sets gate limits};
+        % flows
+        \draw[ar] (s3.east) -- node[lb, above, sloped] {ETL as of $\tau$} (dm.west);
+        \draw[ar] ([xshift=-6mm]dm.north) -- node[lb, left] {frozen marts} ([xshift=-6mm]mm.south);
+        \draw[ar] ([xshift=6mm]mm.south) -- node[lb, right] {results} ([xshift=6mm]dm.north);
+        \draw[ar, <->] (mm.north) -- (ui.south);
+        \draw[ar, <->] (ui.east) -- (lan.west);
+        \draw[ar, <->] (ui.east) -- (minh.west);
+        \draw[ar, <->] (ui.east) -- (hoa.west);
+        \draw[ar, dashed, red!60!black] (hoa.south) -- ++(0,-0.45) -| node[lb, pos=0.25, below] {payslips written back to S5, read by the next batch} (-1.6,-0.55) -- (s5.west);
+    \end{tikzpicture}
 \end{frame}
 
 %---------------------------------------------------------
@@ -174,33 +200,35 @@ GROUP BY tier
 %---------------------------------------------------------
 \begin{frame}{Idea 7: no approval without a passed quality gate}
     \begin{columns}[T]
-        \begin{column}{0.6\textwidth}
+        \begin{column}{0.62\textwidth}
             \small
-            \begin{tabular}{@{}rp{0.58\textwidth}ll@{}}
+            \begin{tabular}{@{}rp{0.42\textwidth}lll@{}}
                 \toprule
-                \# & \textbf{Check} & \textbf{Limit} & \textbf{Severity} \\
+                \# & \textbf{Check} & \textbf{Limit} & \textbf{Set by} & \textbf{Severity} \\
                 \midrule
-                1 & Events without a known creator & 0 & WARN \\
-                2 & View counts consistent between layers & 0 & FAIL \\
-                3 & Unmapped categories & 2\% & FAIL \\
-                4 & Reasonable budget & 0 & FAIL \\
-                5 & Pending-audit share & 10\% & WARN \\
-                6 & Duplicate run identifiers & 0 & FAIL \\
+                1 & Events without a known creator & 0 & fixed & WARN \\
+                2 & View counts consistent between layers & 0 & fixed & FAIL \\
+                3 & Unmapped categories & \alert{2\%} & \alert{business} & FAIL \\
+                4 & Reasonable budget: reserve and change of the fund & \alert{10\%, 30\%} & \alert{business} & FAIL \\
+                5 & Pending-audit share & \alert{10\%} & \alert{business} & WARN \\
+                6 & Duplicate run identifiers & 0 & fixed & FAIL \\
                 \bottomrule
             \end{tabular}
         \end{column}
-        \begin{column}{0.37\textwidth}
+        \begin{column}{0.35\textwidth}
             \small
             \begin{enumerate}
                 \item Bad rows go to \texttt{stg\_rejected}.
                 \item Freezing the month runs the six checks.
-                \item Results stored in \texttt{mart\_dq\_result}.
+                \item Results stored in \texttt{mart\_dq\_result}, with the limit version used.
                 \item Approval of a run on a failed snapshot is refused (HTTP 409).
             \end{enumerate}
         \end{column}
     \end{columns}
 
     \vspace{0.3cm}
-    \small
-    A payout run is also refused before solving when $\sum_i F_i > B_t$. Every demonstration month passes the gate.
+    \begin{block}{Technical limits are fixed; business limits are set by the business}
+        \small
+        Checks 1, 2 and 6 test the correctness of loading and results, so their limit stays 0. Checks 3, 4 and 5 express what the business accepts, so the approver or Finance sets them on the Month data page as versioned limits (defaults shown).
+    \end{block}
 \end{frame}

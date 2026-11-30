@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { App, Button } from 'antd'
+import { App, Button, Col, Form, InputNumber, Row as GridRow } from 'antd'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
 import { format, monthName, type Kind } from '../format'
@@ -30,6 +30,16 @@ const CHECKS: Record<string, [string, Kind]> = {
   DQ_UNMAPPED: ['Views on videos without a known category', 'share'],
 }
 
+const BUSINESS_CHECKS = new Set(['DQ_UNMAPPED', 'DQ_BUDGET', 'DQ_PENDING'])
+
+// field: [label, check it limits]
+const LIMITS: [string, string, string][] = [
+  ['unmapped_max_share', 'Views on videos without a known category, at most', 'Check 3'],
+  ['reserve_max_ratio', 'Reserve held back by Finance, at most', 'Check 4'],
+  ['fund_change_max_ratio', 'Change of the fund against last month, at most', 'Check 4'],
+  ['pending_max_share', 'Views still waiting for fraud checks, at most', 'Check 5'],
+]
+
 function layerTable(batches: Row[]) {
   const latest = new Map<string, Row>()
   for (const b of batches) latest.set(`${b.table_name}/${b.layer}`, b)
@@ -45,11 +55,22 @@ export function DataTab({ month, version, refresh, user, status }: TabProps) {
   const { busy, run } = useAction(refresh, message)
   const [overview, setOverview] = useState<MonthOverview>()
   const [layers, setLayers] = useState<Layers>({ batches: [], rejects: [] })
+  const [ruleSets, setRuleSets] = useState<Row[]>([])
+  const [limitsForm] = Form.useForm()
 
   useEffect(() => {
     api.get<MonthOverview>(`/api/months/${month}/overview`).then(setOverview)
     api.get<Layers>(`/api/etl/${month}/layers`).then(setLayers)
+    api.get<Row[]>('/api/dq-rules').then(setRuleSets)
   }, [month, version])
+
+  const rules = ruleSets[0]
+  useEffect(() => {
+    if (rules) limitsForm.setFieldsValue(Object.fromEntries(LIMITS.map(([key]) => [key, Number(rules[key]) * 100])))
+  }, [rules, limitsForm])
+  const canSetLimits = user === 'approver' || user === 'finance'
+  const saveLimits = () => limitsForm.validateFields().then((values) => run('Quality limits saved as a new version', () =>
+    api.post('/api/dq-rules', Object.fromEntries(LIMITS.map(([key]) => [key, values[key] / 100])))))
 
   const snapshot = overview?.snapshots[overview.snapshots.length - 1]
   const checks = (snapshot?.dq_report as Row[] | undefined) ?? []
@@ -85,10 +106,29 @@ export function DataTab({ month, version, refresh, user, status }: TabProps) {
             { key: 'check', title: 'Check', render: (r) => CHECKS[String(r.check_id)]?.[0] ?? String(r.check_name) },
             { key: 'metric_value', title: 'Measured', kind: 'num', render: (r) => <span className="num">{format(r.metric_value, CHECKS[String(r.check_id)]?.[1] ?? 'num')}</span> },
             { key: 'threshold', title: 'Limit', kind: 'num', render: (r) => <span className="num">{format(r.threshold, CHECKS[String(r.check_id)]?.[1] ?? 'num')}</span> },
+            { key: 'set_by', title: 'Limit set by', render: (r) => BUSINESS_CHECKS.has(String(r.check_id))
+              ? `Business (version ${snapshot.dq_rule_version ?? 1})` : 'Fixed (technical)' },
             { key: 'status', title: 'Result', render: (r) => <CheckPill status={r.status} /> },
           ]} />
         </Section>
       )}
+
+      <Section title="Business limits of the quality gate"
+        sub={rules ? `Version ${rules.version}, saved by ${rules.created_by}. Checks 1, 2 and 6 are technical and fixed. A new version applies the next time a month is frozen.` : 'No limits saved'}
+        extra={canSetLimits && <Button onClick={saveLimits} loading={busy}>Save as new version</Button>}>
+        <Form form={limitsForm} layout="vertical" requiredMark={false} disabled={!canSetLimits}>
+          <GridRow gutter={16}>
+            {LIMITS.map(([key, label, check]) => (
+              <Col span={12} key={key}>
+                <Form.Item name={key} label={`${label} (${check})`} rules={[{ required: true, message: 'Required' }]} style={{ marginBottom: 14 }}>
+                  <InputNumber style={{ width: '100%' }} min={0} max={key === 'fund_change_max_ratio' ? 1000 : 100} step={1} addonAfter="%" className="num" />
+                </Form.Item>
+              </Col>
+            ))}
+          </GridRow>
+        </Form>
+        {!canSetLimits && <div className="sub">Only the approver or Finance can change these limits.</div>}
+      </Section>
 
       <div className="grid-2">
         <Section title="Rows set aside" sub="Rows that failed a loading rule and wait for a fix in the source" flush>

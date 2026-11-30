@@ -533,7 +533,7 @@ FROM mart_creator_month FINAL
 WHERE snapshot_id = {snapshot_id:String} AND audit_adjustment_vnd != 0;
 ```
 
-**Q4. KPIs of a payout run.** Written in long format: one row per KPI, so a new KPI is a new array element, not a schema change.
+**Q4. KPIs of a payout run.** Written in long format: one row per KPI, so a new KPI is a new array element, not a schema change. The category priority rules of the policy arrive as three parallel arrays; `category_rules_broken` counts the rules r_category >= ratio x r_reference that the run's rates break (rules on a category without a rate are skipped).
 
 ```sql
 INSERT INTO dss_kpi_result
@@ -542,7 +542,7 @@ FROM
 (
     SELECT s.run_id AS run_id, s.month_key AS month_key, s.total_payout, s.total_topup,
            s.floor_violations, s.protected_creators, s.creators_paid,
-           {distributable_vnd:Float64} AS distributable, c.edu_general_ratio, c.max_rpm_change
+           {distributable_vnd:Float64} AS distributable, c.category_rules_broken, c.max_rpm_change
     FROM
     (
         SELECT run_id, any(month_key) AS month_key,
@@ -558,8 +558,11 @@ FROM
     INNER JOIN
     (
         SELECT run_id,
-               toFloat64(maxIf(rpm_vnd, category_code = 'EDU'))
-                 / toFloat64(maxIf(rpm_vnd, category_code = 'GENERAL'))                  AS edu_general_ratio,
+               mapFromArrays(groupArray(category_code), groupArray(toFloat64(rpm_vnd)))  AS rates,
+               arrayCount((cat, ref, k) -> has(mapKeys(rates), cat) AND has(mapKeys(rates), ref)
+                          AND rates[cat] < k * rates[ref] - 0.01,
+                          {rule_category:Array(String)}, {rule_reference:Array(String)}, {rule_ratio:Array(Float64)})
+                                                                                         AS category_rules_broken,
                maxIf(abs(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1), rpm_prev_vnd > 0) AS max_rpm_change
         FROM dss_run_category_rpm
         WHERE run_id = {run_id:String}
@@ -572,7 +575,7 @@ ARRAY JOIN [
     ('floor_violations',   toFloat64(floor_violations),         'count'),
     ('protected_creators', toFloat64(protected_creators),       'count'),
     ('creators_paid',      toFloat64(creators_paid),            'count'),
-    ('edu_general_ratio',  edu_general_ratio,                   'ratio'),
+    ('category_rules_broken', toFloat64(category_rules_broken), 'count'),
     ('max_rpm_change',     max_rpm_change,                      'ratio')
 ] AS kv;
 ```
@@ -655,7 +658,7 @@ GROUP BY p.creator_id
 HAVING audit_adjustment_vnd != 0;
 ```
 
-**Q9. Data-quality gate.** The six checks of the gate, one `UNION ALL` branch each; a check is PASS when its value is at most the threshold, otherwise its severity (WARN or FAIL). Only a FAIL blocks approval. `DQ_LAYERS` counts the failed comparisons among: raw daily-stat rows of the month = core `fact_video_daily` rows + rejected rows; views in `fact_video_daily` = views in `fact_creator_category_daily`; gross = net + invalid + held + blocked in the mart. `DQ_BUDGET` counts the failed conditions among: the month has a Finance budget; the reserve is between 0 and 10%; the fund is within 30% of last month's (when last month has a budget).
+**Q9. Data-quality gate.** The six checks of the gate, one `UNION ALL` branch each; a check is PASS when its value is at most the threshold, otherwise its severity (WARN or FAIL). Only a FAIL blocks approval. `DQ_LAYERS` counts the failed comparisons among: raw daily-stat rows of the month = core `fact_video_daily` rows + rejected rows; views in `fact_video_daily` = views in `fact_creator_category_daily`; gross = net + invalid + held + blocked in the mart. `DQ_BUDGET` counts the failed conditions among: the month has a Finance budget; the reserve is between 0 and `reserve_max`; the fund is within `fund_change_max` of last month's (when last month has a budget). Checks 1, 2 and 6 are technical and keep fixed limits; the limits of checks 3, 4 and 5 (`unmapped_max`, `reserve_max`, `fund_change_max`, `pending_max`) are business settings from the latest version of `dq_rule_set` in the application database.
 
 ```sql
 INSERT INTO mart_dq_result
@@ -704,8 +707,8 @@ FROM
         WHERE snapshot_id = {snapshot_id:String}
     ) AS m
     UNION ALL
-    SELECT 'DQ_UNMAPPED', 'Unmapped categories over 2%', 'fact_video_daily',
-           toFloat64(sumIf(f.views, v.is_category_fallback)) / greatest(sum(f.views), 1), 0.02, 'FAIL', ''
+    SELECT 'DQ_UNMAPPED', 'Unmapped categories', 'fact_video_daily',
+           toFloat64(sumIf(f.views, v.is_category_fallback)) / greatest(sum(f.views), 1), {unmapped_max:Float64}, 'FAIL', ''
     FROM fact_video_daily AS f FINAL
     INNER JOIN dim_video AS v FINAL ON v.video_id = f.video_id
     INNER JOIN dim_date AS t ON t.date = f.date
@@ -713,10 +716,11 @@ FROM
     UNION ALL
     SELECT 'DQ_BUDGET', 'Reasonable budget', 'fact_fund_budget_month',
            toFloat64(NOT has_budget)
-             + toFloat64(has_budget AND NOT (reserve >= 0 AND reserve <= 0.10))
-             + toFloat64(has_budget AND has_prev AND abs(fund / prev_fund - 1) > 0.30),
+             + toFloat64(has_budget AND NOT (reserve >= 0 AND reserve <= {reserve_max:Float64}))
+             + toFloat64(has_budget AND has_prev AND abs(fund / prev_fund - 1) > {fund_change_max:Float64}),
            0.0, 'FAIL',
-           format('fund {} reserve {} last month fund {}', toString(fund), toString(reserve), toString(prev_fund))
+           format('fund {} reserve {} last month fund {}; limits: reserve at most {}, change at most {}', toString(fund),
+                  toString(reserve), toString(prev_fund), toString({reserve_max:Float64}), toString({fund_change_max:Float64}))
     FROM
     (
         SELECT countIf(month_key = toYYYYMM({month_start:Date})) > 0                                 AS has_budget,
@@ -727,8 +731,8 @@ FROM
         FROM fact_fund_budget_month FINAL
     )
     UNION ALL
-    SELECT 'DQ_PENDING', 'Pending-audit share over 10%', 'mart_creator_category_month',
-           toFloat64(sum(held_qviews)) / greatest(sum(gross_qviews), 1), 0.10, 'WARN', ''
+    SELECT 'DQ_PENDING', 'Pending-audit share', 'mart_creator_category_month',
+           toFloat64(sum(held_qviews)) / greatest(sum(gross_qviews), 1), {pending_max:Float64}, 'WARN', ''
     FROM mart_creator_category_month FINAL
     WHERE snapshot_id = {snapshot_id:String}
     UNION ALL

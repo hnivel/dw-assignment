@@ -202,7 +202,7 @@ The snapshot module reads the six results back, sets \texttt{dq\_passed} to true
 
 The two linear programs are pure functions in \texttt{be/app/solver.py}: they receive numbers and return a solution, without any database access. This separation allows the unit tests to run the solvers directly on the hand-solved examples, and allows the same functions to serve a payout run, a rerun, a what-if sweep and a goal-seeking search.
 
-\texttt{solve\_pay} builds the Pay LP in matrix form for \texttt{scipy.optimize.linprog} with the HiGHS method. The decision vector contains one rate $r_c$ per category and one top-up $u_i$ per protected creator. The budget equality is one row; each protected creator adds one floor row; the Education rule adds the row $\mu\, r_{\mathrm{GEN}} - r_{\mathrm{EDU}} \le 0$; the minimum rate and the non-negative top-ups are variable bounds. Stage 1 minimizes $\sum_i u_i$. When stage 1 is infeasible, for example when the budget cannot cover the minimum rates, the function returns the status \texttt{INFEASIBLE}; the run is stored without results and cannot be approved. Stage 2 adds the variable $\delta$, two rows per category for $|r_c - q_c| \le \delta\, q_c$, and the row $\sum_i u_i \le (1+\varepsilon)\,U^{*}$ with a numerical slack of $10^{-6} \cdot \max(U^{*}, 1)$ VND. Its objective is $\delta$ plus a cost of $10^{-12}$ on each $u_i$, which prevents the solver from spending the top-up tolerance without reason. If stage 2 fails numerically, the stage-1 solution is kept.
+\texttt{solve\_pay} builds the Pay LP in matrix form for \texttt{scipy.optimize.linprog} with the HiGHS method. The decision vector contains one rate $r_c$ per category and one top-up $u_i$ per protected creator. The budget equality is one row; each protected creator adds one floor row; each category priority rule $(k, l, m_{kl})$ of the policy adds the row $m_{kl}\, r_l - r_k \le 0$, and a rule whose categories have no views is skipped; the minimum rate and the non-negative top-ups are variable bounds. Stage 1 minimizes $\sum_i u_i$. When stage 1 is infeasible, for example when the budget cannot cover the minimum rates, the function returns the status \texttt{INFEASIBLE}; the run is stored without results and cannot be approved. Stage 2 adds the variable $\delta$, two rows per category for $|r_c - q_c| \le \delta\, q_c$, and the row $\sum_i u_i \le (1+\varepsilon)\,U^{*}$ with a numerical slack of $10^{-6} \cdot \max(U^{*}, 1)$ VND. Its objective is $\delta$ plus a cost of $10^{-12}$ on each $u_i$, which prevents the solver from spending the top-up tolerance without reason. If stage 2 fails numerically, the stage-1 solution is kept.
 
 \texttt{solve\_plan} builds the Plan LP over the four segments. Before solving, it computes the lower bound $\max(\psi_s L_s, \sigma_s T)$ of each established tier and reports infeasibility immediately when a lower bound exceeds the upper band $\upsilon_s L_s$. The functions \texttt{new\_share\_max} and \texttt{forecast\_topup} compute $s_{\mathrm{new}}^{\max}$ and the forecast top-up that the Plan page reports.
 
@@ -232,7 +232,7 @@ When Finance pays an approved run, \texttt{payout.pay} replaces the rows of the 
 \subsection{Application Database and Approval Workflow}
 \label{sec:app-appdb}
 
-The application database holds the records that people create, change and approve, in six tables (Figure~\ref{fig:app-er}): \texttt{app\_user} (the three demonstration users and their roles), \texttt{input\_snapshot} (the frozen months with $\tau$ and the gate result), \texttt{policy} (immutable parameter versions), \texttt{payout\_run}, \texttt{exposure\_plan} and \texttt{decision\_log} (an append-only history of status changes).
+The application database holds the records that people create, change and approve, in seven tables (Figure~\ref{fig:app-er} shows the six original ones): \texttt{app\_user} (the three demonstration users and their roles), \texttt{input\_snapshot} (the frozen months with $\tau$, the gate result and the version of the gate limits used), \texttt{policy} (immutable parameter versions, including the category priority rules as a JSON list), \texttt{dq\_rule\_set} (immutable versions of the business limits of the quality gate), \texttt{payout\_run}, \texttt{exposure\_plan} and \texttt{decision\_log} (an append-only history of status changes).
 
 \begin{figure}[H]
     \centering
@@ -301,13 +301,20 @@ The page also explains an infeasible plan (Figure~\ref{fig:ui-plan-feb}). In Feb
 
 \subsubsection{Recommender and Month Data}
 
-During the month, the Recommender page shows the approved plan that the feed serves; in the demonstration, the analyst's \emph{Run the month} button simulates the month and writes it into the six sources. After month close, the analyst loads the month from the sources and freezes it on the Month data page, which shows the cut-off, the gate result and the six checks with their measured values and limits (Figure~\ref{fig:ui-pay-data-gate}). The lower part of the page lists the rows set aside per source and reason, and for every source table the rows received, set aside and accepted.
+During the month, the Recommender page shows the approved plan that the feed serves; in the demonstration, the analyst's \emph{Run the month} button simulates the month and writes it into the six sources. After month close, the analyst loads the month from the sources and freezes it on the Month data page, which shows the cut-off, the gate result and the six checks with their measured values, their limits and whether each limit is fixed or set by the business (Figure~\ref{fig:ui-pay-data-gate}). Below the gate, the approver or Finance edits the business limits of checks 3, 4 and 5 and saves them as a new version (Figure~\ref{fig:ui-pay-data-limits}); the analyst sees them read-only. The lower part of the page lists the rows set aside per source and reason, and for every source table the rows received, set aside and accepted.
 
 \begin{figure}[H]
     \centering
     \includegraphics[width=0.8\linewidth]{ui/pay-data-gate.png}
     \caption{Month data page, May 2026: the quality gate}
     \label{fig:ui-pay-data-gate}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{ui/pay-data-limits.png}
+    \caption{Month data page: business limits of the quality gate, as seen by Finance}
+    \label{fig:ui-pay-data-limits}
 \end{figure}
 
 \subsubsection{Payouts}

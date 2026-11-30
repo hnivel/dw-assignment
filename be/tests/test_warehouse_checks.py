@@ -20,6 +20,7 @@ pytestmark = pytest.mark.skipif(os.environ.get("DSS_INTEGRATION") != "1", reason
 DATABASE = "dw_check"
 FIXTURES = Path(__file__).parent / "fixtures" / "warehouse"
 POLICY = {"bonus_max": 0.2, "cr_low": 0.3, "cr_high": 0.7, "min_videos": 8, "floor_ratio": 0.9}
+GATE = {"unmapped_max": 0.02, "reserve_max": 0.10, "fund_change_max": 0.30, "pending_max": 0.10}
 
 FEB = POLICY | {
     "month_start": date(2026, 2, 1), "month_end": date(2026, 2, 28), "tau": datetime(2026, 3, 3, 12, tzinfo=timezone.utc),
@@ -30,7 +31,7 @@ AUG = {
     "snapshot_id": "SNAP-202608-01", "prev_month_key": 202607, "prev_run_id": "", "run_id": "RUN-202608-001",
     "month_key": 202608, "rpm_vnd": 10_000.0, "edu_rpm_vnd": 12_100.0, "bonus": 0.2,
 }
-SEP = POLICY | {
+SEP = POLICY | GATE | {
     "month_start": date(2026, 9, 1), "month_end": date(2026, 9, 30), "tau": datetime(2026, 10, 1, 3, tzinfo=timezone.utc),
     "snapshot_id": "SNAP-202609-01", "prev_month_key": 202608, "prev_run_id": "RUN-202608-001",
     "run_id": "RUN-202609-001", "month_key": 202609, "rpm_vnd": 9_000.0, "edu_rpm_vnd": 10_800.0, "bonus": 0.0,
@@ -38,8 +39,11 @@ SEP = POLICY | {
     "psi": 0.8, "baseline_month_key": 202608, "cohort_start": date(2026, 8, 1), "cohort_end": date(2026, 8, 31),
     "min_income_vnd": 1_000_000, "run_ids": ["RUN-202609-001"], "plan_id": "EXP-202609-01",
     "plan_ids": ["EXP-202609-01"], "distributable_vnd": 4_800_000_000.0,
+    "rule_category": ["EDU"], "rule_reference": ["GENERAL"], "rule_ratio": [1.2],
 }
-OCT_BUDGET = {"month_start": date(2026, 10, 1), "month_end": date(2026, 10, 31), "snapshot_id": "SNAP-202610-BUDGET"}
+OCT_BUDGET = GATE | {"month_start": date(2026, 10, 1), "month_end": date(2026, 10, 31),
+                     "snapshot_id": "SNAP-202610-BUDGET"}
+OCT_LOOSE = OCT_BUDGET | {"snapshot_id": "SNAP-202610-LOOSE", "fund_change_max": 0.50, "pending_max": 0.05}
 
 PLAN_SEGMENTS = """
 INSERT INTO dss_exposure_plan_segment VALUES
@@ -106,6 +110,7 @@ def ch():
                       for name in ["Q3", "Q4", "Q5", "Q6", "Q7", "Q9", "Q10", "Q11", "Q13", "Q14", "Q15",
                                    "X1", "X2", "X3", "X4", "X5", "X6"]}
     run_query(client, "Q9", OCT_BUDGET)
+    run_query(client, "Q9", OCT_LOOSE)
     yield client
     attach_sources(admin)
     admin.command(f"DROP DATABASE IF EXISTS {DATABASE}")
@@ -214,6 +219,22 @@ def test_gate_writes_exactly_six_checks(ch):
 
 def test_budget_check_fails_when_fund_changes_over_30_percent(ch):
     assert dq(ch, "DQ_BUDGET", "SNAP-202610-BUDGET") == "FAIL"
+
+
+def test_budget_check_uses_the_business_limit(ch):
+    assert dq(ch, "DQ_BUDGET", "SNAP-202610-LOOSE") == "PASS"
+
+
+def test_gate_stores_the_business_thresholds(ch):
+    thresholds = dict(ch.query("SELECT check_id, threshold FROM mart_dq_result "
+                               "WHERE snapshot_id = 'SNAP-202610-LOOSE'").result_rows)
+    assert thresholds["DQ_PENDING"] == pytest.approx(0.05)
+    assert thresholds["DQ_UNMAPPED"] == pytest.approx(0.02)
+
+
+def test_kpi_counts_broken_category_rules(ch):
+    assert value(ch, "SELECT value FROM dss_kpi_result WHERE object_id = 'RUN-202609-001' "
+                     "AND kpi_name = 'category_rules_broken'") == 0
 
 
 def test_held_views_do_not_depend_on_join_use_nulls(ch):

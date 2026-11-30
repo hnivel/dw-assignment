@@ -3,7 +3,7 @@ import { App, Button, Col, Collapse, Form, InputNumber, Row as GridRow, Select, 
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
-import { format, monthName, PAYOUT_RULES, PLAN_POLICY, SEGMENTS, TIER_BAND_COLUMNS, TIER_BANDS, TIERS, type PolicyField } from '../format'
+import { CATEGORIES, format, monthName, PAYOUT_RULES, PLAN_POLICY, SEGMENTS, TIER_BAND_COLUMNS, TIER_BANDS, TIERS, type PolicyField } from '../format'
 import { DecisionButtons, KpiStrip, PageHead, ResultPill, Section, StatusPill, useAction } from '../ui'
 import { SEGMENT_ORDER, type TabProps } from './types'
 
@@ -73,6 +73,38 @@ function PolicyInputs({ fields }: { fields: PolicyField[] }) {
   )
 }
 
+const CATEGORY_OPTIONS = Object.entries(CATEGORIES).map(([value, label]) => ({ value, label }))
+
+function CategoryRuleInputs() {
+  return (
+    <Form.List name="category_rules">
+      {(fields, { add, remove }) => (
+        <>
+          <div className="sub" style={{ marginBottom: 8 }}>The rate of a category is kept at least a multiple of another category's rate. Leave empty for no priority.</div>
+          {fields.map((field) => (
+            <Space key={field.key} align="baseline" wrap style={{ marginBottom: 8 }}>
+              <Form.Item name={[field.name, 'category']} rules={[{ required: true, message: 'Required' }]} style={{ marginBottom: 0 }}>
+                <Select options={CATEGORY_OPTIONS} style={{ width: 150 }} />
+              </Form.Item>
+              <span>at least</span>
+              <Form.Item name={[field.name, 'ratio']} rules={[{ required: true, message: 'Required' }]} style={{ marginBottom: 0 }}>
+                <InputNumber min={0.01} step={0.1} style={{ width: 90 }} addonAfter="×" className="num" />
+              </Form.Item>
+              <Form.Item name={[field.name, 'reference']} rules={[{ required: true, message: 'Required' },
+                ({ getFieldValue }) => ({ validator: (_, v) => v && v === getFieldValue(['category_rules', field.name, 'category'])
+                  ? Promise.reject(new Error('Choose another category')) : Promise.resolve() })]} style={{ marginBottom: 0 }}>
+                <Select options={CATEGORY_OPTIONS} style={{ width: 150 }} />
+              </Form.Item>
+              <Button type="link" onClick={() => remove(field.name)}>Remove</Button>
+            </Space>
+          ))}
+          <Button type="dashed" onClick={() => add({ category: 'TECH', reference: 'GENERAL', ratio: 1.1 })}>+ Add priority rule</Button>
+        </>
+      )}
+    </Form.List>
+  )
+}
+
 export function PlanTab({ month, version, refresh, user, status }: TabProps) {
   const { message } = App.useApp()
   const { busy, run } = useAction(refresh, message)
@@ -101,6 +133,7 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
     if (!policy) return
     const toForm = (f: PolicyField) => [f.key, Number(policy[f.key]) * (f.percent ? 100 : 1)]
     form.setFieldsValue(Object.fromEntries([...PLAN_POLICY, ...TIER_BANDS, ...PAYOUT_RULES].map(toForm)))
+    form.setFieldValue('category_rules', policy.category_rules ?? [])
     const key = { month_key: month, policy_id: policy.policy_id, policy_version: policy.version }
     api.get(`/api/exposure/${month}/baseline?policy_id=${policy.policy_id}&policy_version=${policy.version}`)
       .then((rows) => {
@@ -137,6 +170,7 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
     const saved = await api.post('/api/policies', {
       month_key: month,
       ...Object.fromEntries([...PLAN_POLICY, ...TIER_BANDS, ...PAYOUT_RULES].map((f) => [f.key, values[f.key] / (f.percent ? 100 : 1)])),
+      category_rules: values.category_rules ?? [],
     })
     setPolicyVersion(Number(saved.version))
   }))
@@ -179,7 +213,10 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
           <Form form={form} layout="vertical" requiredMark={false} disabled={!isAnalyst}>
             <PolicyInputs fields={PLAN_POLICY} />
             <TierBandInputs />
-            <Collapse ghost size="small" items={[{ key: 'rules', label: 'Payout rules', children: <PolicyInputs fields={PAYOUT_RULES} /> }]} />
+            <Collapse ghost size="small" items={[
+              { key: 'priorities', label: 'Category priorities', children: <CategoryRuleInputs /> },
+              { key: 'rules', label: 'Payout rules', children: <PolicyInputs fields={PAYOUT_RULES} /> },
+            ]} />
           </Form>
         </Section>
 

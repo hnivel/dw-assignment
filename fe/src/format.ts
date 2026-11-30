@@ -99,7 +99,6 @@ export const TIER_BANDS: PolicyField[] = TIERS.flatMap((tier) => TIER_BAND_COLUM
 
 export const PAYOUT_RULES: PolicyField[] = [
   { key: 'min_videos', title: 'Videos per month to count as active', step: 1 },
-  { key: 'edu_multiplier', title: 'Education rate vs General, at least ×', step: 0.1 },
   { key: 'rpm_min_vnd', title: 'Lowest rate per 1,000 views (VND)', step: 500 },
   { key: 'bonus_max_ratio', title: 'Largest engagement bonus', percent: true, step: 1 },
   { key: 'cr_low_ratio', title: 'Bonus starts at completion of', percent: true, step: 5 },
@@ -108,3 +107,12 @@ export const PAYOUT_RULES: PolicyField[] = [
 ]
 
 export const formatPolicy = (field: PolicyField, value: unknown) => format(value, field.percent ? 'share' : 'num')
+
+export type CategoryRule = { category: string; reference: string; ratio: number }
+
+export const formatCategoryRules = (rules: unknown) => {
+  const list = (rules ?? []) as CategoryRule[]
+  return list.length
+    ? list.map((r) => `${CATEGORIES[r.category] ?? r.category} ≥ ${Number(r.ratio)} × ${CATEGORIES[r.reference] ?? r.reference}`).join('; ')
+    : 'None'
+}

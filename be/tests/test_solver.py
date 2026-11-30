@@ -3,6 +3,7 @@ import pytest
 
 from app.solver import forecast_topup, largest_remainder, new_share_max, solve_pay, solve_plan
 
+EDU_RULE = [{"category": "EDU", "reference": "GENERAL", "ratio": 1.2}]
 UPPER = {"T1": 1.2, "T2": 1.2}
 NO_SHARE = {"T1": 0.0, "T2": 0.0}
 
@@ -15,7 +16,7 @@ def test_pay_lp_matches_slide_8_example():
         adjustment_total=0,
         rates_prev={"ENT": 10_000, "EDU": 12_000, "GENERAL": 10_000},
         budget=48_000_000,
-        edu_multiplier=1.2, rate_min=5_000, topup_tolerance=0.01,
+        category_rules=EDU_RULE, rate_min=5_000, topup_tolerance=0.01,
     )
     assert solution.status == "OPTIMAL"
     assert solution.rates["ENT"] == pytest.approx(6_500)
@@ -59,7 +60,7 @@ def test_pay_lp_audit_adjustment_inside_budget():
         adjustment_total=-2_000_000,
         rates_prev={"EDU": 10_000, "GENERAL": 10_000},
         budget=22_000_000,
-        edu_multiplier=1.2, rate_min=5_000, topup_tolerance=0.01,
+        category_rules=EDU_RULE, rate_min=5_000, topup_tolerance=0.01,
     )
     assert solution.status == "OPTIMAL"
     total_merit = sum(solution.rates[c] * v / 1000 for c, v in
@@ -75,7 +76,7 @@ def test_pay_lp_floor_includes_adjustment():
         adjustment_total=-2_000_000,
         rates_prev={"EDU": 10_000},
         budget=20_000_000,
-        edu_multiplier=1.2, rate_min=5_000, topup_tolerance=0.01,
+        category_rules=EDU_RULE, rate_min=5_000, topup_tolerance=0.01,
     )
     assert solution.status == "OPTIMAL"
     assert solution.rates["EDU"] == pytest.approx(10_000)
@@ -84,8 +85,30 @@ def test_pay_lp_floor_includes_adjustment():
 
 def test_pay_lp_reports_infeasible_budget():
     solution = solve_pay({"EDU": 1_000_000}, {}, 0, {"EDU": 10_000}, budget=1_000,
-                          edu_multiplier=0, rate_min=5_000, topup_tolerance=0)
+                          category_rules=[], rate_min=5_000, topup_tolerance=0)
     assert solution.status == "INFEASIBLE"
+
+
+def test_pay_lp_category_rule_for_any_pair():
+    # A business rule other than Education: Technology at least 1.2 times Entertainment.
+    solution = solve_pay({"TECH": 1_000_000, "ENT": 1_000_000}, {}, 0, {"TECH": 10_000, "ENT": 10_000},
+                         budget=20_000_000, category_rules=[{"category": "TECH", "reference": "ENT", "ratio": 1.2}],
+                         rate_min=5_000, topup_tolerance=0.01)
+    assert solution.status == "OPTIMAL"
+    assert solution.rates["TECH"] == pytest.approx(1.2 * solution.rates["ENT"])
+    assert solution.rates["ENT"] == pytest.approx(20_000 / 2.2)
+
+
+def test_pay_lp_without_category_rules_keeps_rates():
+    solution = solve_pay({"TECH": 1_000_000, "ENT": 1_000_000}, {}, 0, {"TECH": 10_000, "ENT": 10_000},
+                         budget=20_000_000, category_rules=[], rate_min=5_000, topup_tolerance=0.01)
+    assert solution.rates == pytest.approx({"TECH": 10_000, "ENT": 10_000})
+
+
+def test_pay_lp_ignores_rule_on_absent_category():
+    solution = solve_pay({"TECH": 1_000_000}, {}, 0, {"TECH": 10_000}, budget=10_000_000,
+                         category_rules=EDU_RULE, rate_min=5_000, topup_tolerance=0.01)
+    assert solution.rates == pytest.approx({"TECH": 10_000})
 
 
 def test_largest_remainder_keeps_total():

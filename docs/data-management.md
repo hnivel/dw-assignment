@@ -280,12 +280,14 @@ The two stores are linked by identifiers only: the application passes the identi
 | --- | --- | --- | --- | --- | --- |
 | 1 | Events without a known creator | `DQ_NO_CREATOR` | Number of unresolved `NO_CREATOR` rows in `stg_rejected` (all sources) | 0 | WARN |
 | 2 | View counts consistent between layers | `DQ_LAYERS` | Number of failed identities among three: (a) the month's distinct raw daily-stat rows = the month's rows in `fact_video_daily` + the unresolved rejected daily-stat rows; (b) the month's views in `fact_video_daily` = the month's views in `fact_creator_category_daily`; (c) every row of the snapshot's `mart_creator_category_month` satisfies gross = net + invalid + held + blocked (to within one view) | 0 | FAIL |
-| 3 | Unmapped categories over 2% | `DQ_UNMAPPED` | Share of the month's views on videos whose category code was unknown and fell back to `GENERAL` | 0.02 | FAIL |
-| 4 | Reasonable budget | `DQ_BUDGET` | Number of failed conditions among three: the month has a Finance budget; its reserve is between 0 and 10%; its fund is within 30% of last month's fund (when last month has a budget) | 0 | FAIL |
-| 5 | Pending-audit share over 10% | `DQ_PENDING` | Held qualified views / gross qualified views in the snapshot | 0.10 | WARN |
+| 3 | Unmapped categories | `DQ_UNMAPPED` | Share of the month's views on videos whose category code was unknown and fell back to `GENERAL` | Business limit, default 0.02 | FAIL |
+| 4 | Reasonable budget | `DQ_BUDGET` | Number of failed conditions among three: the month has a Finance budget; its reserve is between 0 and the reserve limit (default 10%); its fund is within the change limit of last month's fund (default 30%, when last month has a budget) | 0 | FAIL |
+| 5 | Pending-audit share | `DQ_PENDING` | Held qualified views / gross qualified views in the snapshot | Business limit, default 0.10 | WARN |
 | 6 | Duplicate run identifiers | `DQ_RUN_DUPLICATE` | Number of (run, creator) pairs that appear more than once in `dss_run_creator_payout` | 0 | FAIL |
 
-The warnings are informative: a pending-audit share above 10% means that an unusual amount of the month's views will be paid only next month, and unresolved `NO_CREATOR` rows usually belong to videos whose catalog row arrives after the cut-off (the simulator writes three such videos on the last day of every month), which load in the next batch.
+**Technical and business limits.** Checks 1, 2 and 6 test the correctness of the loading and of the results, so their limits are fixed at 0. Checks 3, 4 and 5 encode what the business accepts (how many uncategorized views, how large a reserve or a change of the fund, how many views may wait for audits), so their limits are business settings: they live in the versioned table `dq_rule_set` of the application database, the approver or Finance saves a new version on the Month data page (`POST /api/dq-rules`), and each snapshot records the version it used (`input_snapshot.dq_rule_version`). A new version applies the next time a month is frozen.
+
+The warnings are informative: a pending-audit share above its limit means that an unusual amount of the month's views will be paid only next month, and unresolved `NO_CREATOR` rows usually belong to videos whose catalog row arrives after the cut-off (the simulator writes three such videos on the last day of every month), which load in the next batch.
 
 ### 8.3 Evidence from the tests and the demonstration
 

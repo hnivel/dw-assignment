@@ -272,20 +272,22 @@ Kimball and Ross require that data be ``ready and quality checked for user consu
 \hline
 2 & View counts consistent between layers & Failed identities among three: raw daily rows $=$ core rows $+$ rejected; video views $=$ creator views; mart gross $=$ net $+$ invalid $+$ held $+$ blocked & 0 & FAIL & Consistency \\
 \hline
-3 & Unmapped categories & Share of views on videos whose category code was unknown & 2\% & FAIL & Validity \\
+3 & Unmapped categories & Share of views on videos whose category code was unknown & 2\% (B) & FAIL & Validity \\
 \hline
-4 & Reasonable budget & Failed conditions among three: a Finance budget exists for the month; its reserve is between 0 and 10\%; its fund is within 30\% of last month's fund & 0 & FAIL & Reasonability \\
+4 & Reasonable budget & Failed conditions among three: a Finance budget exists for the month; its reserve is at most 10\% (B); its fund is within 30\% (B) of last month's fund & 0 & FAIL & Reasonability \\
 \hline
-5 & Pending-audit share & Held qualified views $/$ gross qualified views & 10\% & WARN & Timeliness \\
+5 & Pending-audit share & Held qualified views $/$ gross qualified views & 10\% (B) & WARN & Timeliness \\
 \hline
 6 & Duplicate run identifiers & (run, creator) pairs appearing more than once in \texttt{dss\_run\_creator\_payout} & 0 & FAIL & Uniqueness \\
 \hline
 \end{tabularx}
-\caption{The six checks of the quality gate}
+\caption{The six checks of the quality gate; (B) marks a business limit with its default value}
 \label{tab:gate}
 \end{table}
 
 The severities follow the consequence of a failure. A failed identity between layers, unmapped categories above 2\%, an implausible budget or duplicate payout lines would make the payout wrong, so they block the approval. Unresolved creators and a pending-audit share above 10\% do not make the payout wrong: the affected views are paid when the missing rows or audits arrive, so the checks only warn the approver that an unusual share of the month is deferred. Section~\ref{sec:eval-limits} discusses two limits of the current checks.
+
+\paragraph{Technical limits and business limits.} The six checks are of two kinds. Checks 1, 2 and 6 test the correctness of the loading and of the results: a disagreement between layers or a duplicated payout line is an error whatever the business context, so their limits are fixed at zero. Checks 3, 4 and 5 express what the business is prepared to accept: how many views may fall into the fallback category, how large a reserve and how large a change of the fund are plausible, and how many views may wait for audits before the payout is considered too incomplete. These limits differ between organizations and may change with the season, so they are business settings rather than constants of the code. They are stored as immutable versions in the table \texttt{dq\_rule\_set} of the application database; the approver or Finance saves a new version on the Month data page, every snapshot records the version it used, and a new version applies the next time a month is frozen. The defaults (2\%, 10\%, 30\% and 10\%) are those of Table~\ref{tab:gate}.
 
 \subsubsection{Two stores for two workloads}
 \label{sec:stores}
@@ -300,7 +302,7 @@ The system uses two database systems (Table~\ref{tab:stores}). The warehouse wor
 \hline
  & \textbf{ClickHouse 24.8 (warehouse)} & \textbf{PostgreSQL 16 (application)} \\
 \hline
-Holds & All warehouse layers: 43 tables and 18 views & Users, snapshots, policies, payout runs, plans, decision log: 6 tables \\
+Holds & All warehouse layers: 43 tables and 18 views & Users, snapshots, policies, gate limits, payout runs, plans, decision log: 7 tables \\
 \hline
 Workload & Monthly scans and aggregations; append-only loads & Few rows; changing status; concurrent approvals \\
 \hline

@@ -3,7 +3,7 @@ import { App, Button, Drawer, InputNumber, Segmented, Select, Space } from 'antd
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
-import { CATEGORIES, format, formatPolicy, PAYOUT_RULES, PLAN_POLICY, SCENARIOS, type Kind } from '../format'
+import { CATEGORIES, format, formatCategoryRules, formatPolicy, PAYOUT_RULES, PLAN_POLICY, SCENARIOS, type Kind } from '../format'
 import { DecisionButtons, KpiStrip, PageHead, ResultPill, Section, StatusPill, useAction } from '../ui'
 import type { MonthOverview, TabProps } from './types'
 
@@ -19,13 +19,14 @@ const KPIS: [string, string, Kind][] = [
   ['max_rpm_change', 'Largest rate change vs last month', 'share'],
   ['protected_creators', 'Protected creators', 'int'],
   ['creators_paid', 'Creators paid', 'int'],
-  ['edu_general_ratio', 'Education rate ÷ General rate', 'num'],
+  ['category_rules_broken', 'Category priority rules broken', 'int'],
 ]
 const SCENARIO_ORDER = ['DSS_LP', 'B2_UNIFORM', 'B1_KEEP_RPM']
 const BAR_COLORS = ['#CFCBBE', '#C96442', '#8A8880', '#5E6E7A']
 const AXIS_TICK = { fontSize: 12, fill: '#6B6A65' }
 
-const isBad = (kpi: string, v: number) => (kpi === 'budget_accuracy' && v > 1.005) || (kpi === 'floor_violations' && v > 0)
+const isBad = (kpi: string, v: number) => (kpi === 'budget_accuracy' && v > 1.005)
+  || ((kpi === 'floor_violations' || kpi === 'category_rules_broken') && v > 0)
 
 export function PayoutTab({ month, version, refresh, user }: TabProps) {
   const { message } = App.useApp()
@@ -138,6 +139,7 @@ export function PayoutTab({ month, version, refresh, user }: TabProps) {
           {policy && [...PLAN_POLICY, ...PAYOUT_RULES].map((f) => (
             <div key={f.key}><dt>{f.title}</dt><dd>{formatPolicy(f, policy[f.key])}</dd></div>
           ))}
+          {policy && <div><dt>Category priorities</dt><dd>{formatCategoryRules(policy.category_rules)}</dd></div>}
         </dl>
       </Section>
 

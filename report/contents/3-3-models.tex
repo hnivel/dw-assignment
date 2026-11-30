@@ -40,7 +40,9 @@ $F_i$ & Floor: $\lceil \varphi \times$ mean monthly pay over the months with a p
 \hline
 $P$ & Protected creators: eligible (active contract, no banned day), Tier 1 at month start, at least $n_{\min} = 8$ videos, paid last month & Set \\
 \hline
-$\mu, r_{\min}, \varepsilon$ & Education priority 1.2; minimum rate 5,000 VND; top-up tolerance 1\% & Policy \\
+$(k, l, m_{kl})$ & Category priority rules of the policy: the rate of category $k$ is at least $m_{kl}$ times the rate of category $l$ (default: EDU at least $1.2 \times$ GENERAL) & Policy \\
+\hline
+$r_{\min}, \varepsilon$ & Minimum rate 5,000 VND; top-up tolerance 1\% & Policy \\
 \hline
 $\mathit{pay}_i$ & $\sum_c r_c v_{ic}/1000 + u_i + a_i$ & Result \\
 \hline
@@ -54,7 +56,7 @@ $\mathit{pay}_i$ & $\sum_c r_c v_{ic}/1000 + u_i + a_i$ & Result \\
 \min\ & \textstyle\sum_{i \in P} u_i\\
 \text{s.t. } & \textstyle\sum_c r_c V_c/1000 + \sum_{i \in P} u_i + \sum_i a_i = B_t && \text{(spend the budget exactly)}\\
 & \textstyle\sum_c r_c v_{ic}/1000 + u_i + a_i \ge F_i, \quad i \in P && \text{(protected creators at the floor)}\\
-& r_{\mathrm{EDU}} \ge \mu \, r_{\mathrm{GENERAL}} && \text{(Education priority)} \\
+& r_k \ge m_{kl} \, r_l \quad \text{for each priority rule } (k, l, m_{kl}) && \text{(category priorities)} \\
 & r_c \ge r_{\min}, \quad u_i \ge 0 && \text{(minimum rate, non-negative top-up)}
 \end{align*}
 
@@ -65,6 +67,8 @@ $\mathit{pay}_i$ & $\sum_c r_c v_{ic}/1000 + u_i + a_i$ & Result \\
 & -\delta q_c \le r_c - q_c \le \delta q_c && \text{for every } c \text{ with } q_c > 0.
 \end{align*}
 The absolute value of the rate change is written as two linear inequalities, so stage 2 remains a linear program. A negligible cost ($10^{-12}$) on each $u_i$ in stage 2 prevents the solver from spending the tolerance without reason.
+
+\paragraph{Category priorities as business rules.} The priority between content categories is a business choice that changes over time: the platform may favour Education to attract a public-interest audience, or Technology during a campaign. The model therefore contains no fixed priority; the policy holds a list of rules $(k, l, m_{kl})$, each adding one linear constraint $r_k \ge m_{kl} r_l$, and the list may be empty. The default policy of the demonstration contains one rule, Education at least 1.2 times General. A KPI counts the rules that the rates of a run break, which shows that the baselines, which ignore the rules, can violate them.
 
 \paragraph{Why two stages.} Goals G2, G3 and G4 compete: the rates that need the least top-up are not, in general, the rates closest to last month. One way to handle such conflicts is to transform the goals into a single measure of effectiveness, which raises the difficulty of choosing the weights \cite{turban2005dss}. A weighted sum of top-up and rate change would require a price for one percentage point of rate change in VND of top-up, which the decision makers cannot state. The decision makers can, however, state a priority: the floors and the budget are commitments, the top-up is cash not earned on views and must be as small as possible, and among the solutions with almost minimal top-up the most stable rates are preferred. This priority order is exactly a lexicographic (preemptive) treatment of the goals \cite{hillier2021intro}, which the two stages implement; the tolerance $\varepsilon$ makes the priority slightly soft, so that a negligible increase of top-up can yield a large gain in stability.
 

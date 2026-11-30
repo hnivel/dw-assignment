@@ -75,7 +75,7 @@ class PayInputs:
     rates_prev: dict[str, float]                              # q_c
     budget: float                                             # B_t in VND
     floor_ratio: float                                        # ratio behind the floors F_i
-    edu_multiplier: float
+    category_rules: list[dict]                                # r_category >= ratio x r_reference
     rate_min: float
     topup_tolerance: float
 
@@ -84,7 +84,7 @@ def _pay(inputs: PayInputs, budget: float, floor_ratio: float) -> PaySolution:
     scale = floor_ratio / inputs.floor_ratio
     protected = {i: (views, floor * scale, adjustment) for i, (views, floor, adjustment) in inputs.protected.items()}
     return solve_pay(inputs.views, protected, inputs.adjustment_total, inputs.rates_prev, budget,
-                     inputs.edu_multiplier, inputs.rate_min, inputs.topup_tolerance)
+                     inputs.category_rules, inputs.rate_min, inputs.topup_tolerance)
 
 
 def max_rate_cut(rates: dict[str, float], rates_prev: dict[str, float]) -> float:

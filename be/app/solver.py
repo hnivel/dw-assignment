@@ -23,7 +23,7 @@ def solve_pay(
     adjustment_total: float,
     rates_prev: dict[str, float],
     budget: float,
-    edu_multiplier: float,
+    category_rules: list[dict],
     rate_min: float,
     topup_tolerance: float,
 ) -> PaySolution:
@@ -32,6 +32,7 @@ def solve_pay(
     views_by_category: V_c = sum_i v_ic over all paid creators, raw weighted views.
     protected: i -> ({c: v_ic}, F_i, a_i).
     adjustment_total: sum_i a_i over all paid creators (protected or not).
+    category_rules: business priorities r_category >= ratio x r_reference; a rule on an absent category is skipped.
     """
     cats = [c for c in CATEGORIES if c in views_by_category or c in rates_prev]
     cats += [c for c in views_by_category if c not in cats]
@@ -49,10 +50,12 @@ def solve_pay(
         row[n_r + k] = -1.0
         a_ub.append(row)
         b_ub.append(adjustment - floor)
-    if "EDU" in cats and "GENERAL" in cats:
+    for rule in category_rules:
+        if rule["category"] not in cats or rule["reference"] not in cats:
+            continue
         row = [0.0] * (n_r + n_t)
-        row[cats.index("EDU")] = -1.0
-        row[cats.index("GENERAL")] = edu_multiplier
+        row[cats.index(rule["category"])] = -1.0
+        row[cats.index(rule["reference"])] = float(rule["ratio"])
         a_ub.append(row)
         b_ub.append(0.0)
     bounds = [(rate_min, None)] * n_r + [(0, None)] * n_t

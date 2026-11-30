@@ -10,7 +10,7 @@
                 \min\ & \textstyle\sum_i u_i \\
                 \text{s.t. } & \textstyle\sum_c r_c V_c/1000 + \sum_i u_i + \sum_i a_i = B_t \\
                 & \textstyle\sum_c r_c v_{ic}/1000 + u_i + a_i \ge F_i, \quad i \in P \\
-                & r_{\mathrm{EDU}} \ge \mu\, r_{\mathrm{GEN}}, \quad r_c \ge r_{\min}, \quad u_i \ge 0
+                & r_k \ge m_{kl}\, r_l \ \text{(rules)}, \quad r_c \ge r_{\min}, \quad u_i \ge 0
             \end{align*}
             \normalsize
             \textbf{Stage 2: keep rates close to last month}
@@ -33,7 +33,8 @@
                 $P$ & protected: Tier 1 at month start, active contract, $\ge 8$ videos, paid last month \\
                 $q_c$ & last month's approved RPM \\
                 $U^{*}$ & optimum of stage 1 \\
-                & $\mu = 1.2$, $r_{\min} = 5{,}000$ VND, $\varepsilon = 1\%$ \\
+                $m_{kl}$ & priority rules set by the business (default EDU $\ge 1.2 \times$ GEN) \\
+                & $r_{\min} = 5{,}000$ VND, $\varepsilon = 1\%$ \\
                 \bottomrule
             \end{tabular}
 

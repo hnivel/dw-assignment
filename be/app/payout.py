@@ -80,7 +80,7 @@ def _solve(scenario: str, data: dict) -> dict:
         factor = (budget - adjustment_total) / merit_at_prev if merit_at_prev else 1.0
         return {"status": "NOT_APPLICABLE", "rates": {c: q * factor for c, q in rates_prev.items()}, "topups": {},
                 "budget_bound": True}
-    lp = solve_pay(views, protected, adjustment_total, rates_prev, budget, float(policy["edu_multiplier"]),
+    lp = solve_pay(views, protected, adjustment_total, rates_prev, budget, policy["category_rules"],
                    float(policy["rpm_min_vnd"]), float(policy["topup_tolerance"]))
     return {"status": lp.status, "rates": lp.rates, "topups": lp.topups, "stage1_topup": lp.topup_best,
             "max_rpm_change": lp.delta, "budget_bound": True}
@@ -127,7 +127,11 @@ def create_runs(snapshot_id: str, policy_id: str, policy_version: int, user_id: 
                  int((time.monotonic() - began) * 1000), user_id))
             if solution["status"] != "INFEASIBLE":
                 _write_results(ch, run_id, data, solution)
-                run_query(ch, "Q4", {"run_id": run_id, "distributable_vnd": data["budget"]})
+                rules = data["policy"]["category_rules"]
+                run_query(ch, "Q4", {"run_id": run_id, "distributable_vnd": data["budget"],
+                                     "rule_category": [r["category"] for r in rules],
+                                     "rule_reference": [r["reference"] for r in rules],
+                                     "rule_ratio": [float(r["ratio"]) for r in rules]})
             run_ids.append(run_id)
     return run_ids
 
@@ -224,7 +228,7 @@ def _pay_inputs(run_id: str) -> PayInputs:
     views, protected = _lp_views(data)
     return PayInputs(views=views, protected=protected, adjustment_total=sum(data["adjustments"].values()),
                      rates_prev=data["rates_prev"], budget=data["budget"], floor_ratio=float(policy["floor_ratio"]),
-                     edu_multiplier=float(policy["edu_multiplier"]), rate_min=float(policy["rpm_min_vnd"]),
+                     category_rules=policy["category_rules"], rate_min=float(policy["rpm_min_vnd"]),
                      topup_tolerance=float(policy["topup_tolerance"]))
 
 

@@ -51,7 +51,7 @@ All models are tactical (slide 14): middle managers use them to split a fixed mo
 min  Σ_i u_i
 s.t. Σ_c r_c · V_c / 1000 + Σ_i u_i + Σ_i a_i = B          (spend the budget exactly)
      Σ_c r_c · v_ic / 1000 + u_i + a_i ≥ F_i,   i ∈ P       (protected at the floor)
-     r_EDU ≥ μ · r_GENERAL                                  (Education priority, μ = 1.2)
+     r_k ≥ m · r_l   for each priority rule (k, l, m)      (business priorities; default EDU ≥ 1.2 × GENERAL)
      r_c ≥ r_min                                            (minimum rate, 5,000 VND)
      u_i ≥ 0
 ```
@@ -121,7 +121,7 @@ s_new_max = 1 − Σ_{s ≠ NEW} max(ψ_s L_s, σ_s T) / T.
 
 | Model | Used in | Inputs (query) | Policy parameters | Outputs |
 | --- | --- | --- | --- | --- |
-| Pay LP | Pay | v_ic, V_c, eligibility, protection, F_i (Q3 on `mart_creator_category_month`, `mart_creator_month`); q_c (Q3 on `dss_run_category_rpm`); a_i (Q3 on `mart_creator_month`) | `fund_vnd`, `reserve_ratio`, `floor_ratio`, `min_videos`, `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε) | `payout_run` (application database); `dss_run_category_rpm`, `dss_run_creator_category`, `dss_run_creator_payout`, `dss_kpi_result` (warehouse) |
+| Pay LP | Pay | v_ic, V_c, eligibility, protection, F_i (Q3 on `mart_creator_category_month`, `mart_creator_month`); q_c (Q3 on `dss_run_category_rpm`); a_i (Q3 on `mart_creator_month`) | `fund_vnd`, `reserve_ratio`, `floor_ratio`, `min_videos`, `category_rules` (priority rules), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε) | `payout_run` (application database); `dss_run_category_rpm`, `dss_run_creator_category`, `dss_run_creator_payout`, `dss_kpi_result` (warehouse) |
 | B1 keep rates | Pay | v_ic, a_i, q_c | `bonus_max_ratio`, `cr_low_ratio`, `cr_high_ratio` (through v_ic) | Same tables, scenario `B1_KEEP_RPM` |
 | B2 same cut for all | Pay | v_ic, a_i, q_c | `fund_vnd`, `reserve_ratio` | Same tables, scenario `B2_UNIFORM` |
 | Plan LP | Plan | L_s, w_s, p_s of the base month (Q12 into `mart_segment_month`, read by Q13); T of the plan month (Q13 on `fact_capacity_forecast_month`); protected creators' merit and mean pay of the last three months (`exposure_protected.sql`); N_NEW (`new_creators.sql`); reserve carried in | `psi_t1..t3`, `upper_band_t1..t3`, `min_share_t1..t3`, `d_min`, `fund_vnd`, `reserve_ratio`, `floor_ratio` | `exposure_plan` (application database); `dss_exposure_plan_segment` (warehouse) |
@@ -140,7 +140,7 @@ The KPIs of every payout run are computed by Q4 and stored in long format (one r
 | `max_rpm_change` | Largest relative change of a rate against last month | Shown |
 | `protected_creators` | Number of protected creators | Shown |
 | `creators_paid` | Creators with a positive pay | Shown |
-| `edu_general_ratio` | r_EDU / r_GENERAL | At least μ |
+| `category_rules_broken` | Priority rules r_k ≥ m · r_l of the policy that the run's rates break | 0 |
 
 ---
 
@@ -174,7 +174,7 @@ All parameters of both models live in one versioned **policy** in the applicatio
 | `reserve_ratio` | ρ | 4% | Pay, Plan (fund × (1 − ρ) = 4.8 bn VND, stored as `distributable_vnd`; the next month's budget adds this month's reserve) |
 | `floor_ratio` | φ | 90% | Pay (floors on the mean pay of the last three months), Plan (forecast top-up, top-up risk) |
 | `min_videos` | n_min | 8 | Pay (protection) |
-| `edu_multiplier` | μ | 1.2 | Pay |
+| `category_rules` | (k, l, m) | EDU ≥ 1.2 × GENERAL | Pay (one constraint r_k ≥ m · r_l per rule; any pair of categories; an empty list means no priority) |
 | `rpm_min_vnd` | r_min | 5,000 VND | Pay |
 | `bonus_max_ratio` | β_max | 20% | Pay |
 | `cr_low_ratio`, `cr_high_ratio` | CR_0, CR_1 | 30%, 70% | Pay |

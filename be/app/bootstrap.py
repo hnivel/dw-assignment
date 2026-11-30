@@ -9,6 +9,8 @@ organic traffic. The open months get a policy only.
 import argparse
 from datetime import date
 
+from psycopg.types.json import Jsonb
+
 from . import etl, months, world
 from .db import CH_DATABASE, SCHEMA_DIR, app_db, run_query, statements, warehouse
 from .exposure import baseline_with_limit, create_plan, planned_impressions
@@ -21,11 +23,16 @@ USERS = [
     ("approver", "Minh (Approver)", "APPROVER"),
     ("finance", "Hoa (Finance)", "FINANCE"),
 ]
-DEFAULT_POLICY = dict(fund_vnd=5_000_000_000, reserve_ratio=0.04, floor_ratio=0.9, min_videos=8, edu_multiplier=1.2,
+DEFAULT_POLICY = dict(fund_vnd=5_000_000_000, reserve_ratio=0.04, floor_ratio=0.9, min_videos=8,
+                      category_rules=[{"category": "EDU", "reference": "GENERAL", "ratio": 1.2}],
                       rpm_min_vnd=5_000, bonus_max_ratio=0.2, cr_low_ratio=0.3, cr_high_ratio=0.7, topup_tolerance=0.01,
                       psi_t1=0.8, psi_t2=0.8, psi_t3=0.8, upper_band_t1=1.2, upper_band_t2=1.2, upper_band_t3=1.2,
                       min_share_t1=0.0, min_share_t2=0.0, min_share_t3=0.0,
                       d_min=500_000)
+
+
+DEFAULT_DQ_RULES = dict(unmapped_max_share=0.02, reserve_max_ratio=0.10, fund_change_max_ratio=0.30,
+                        pending_max_share=0.10)
 
 
 def reset_schemas() -> None:
@@ -40,10 +47,14 @@ def reset_schemas() -> None:
         conn.execute("CREATE SCHEMA public")
         conn.execute((SCHEMA_DIR / "dss-app-schema.sql").read_text(encoding="utf-8"))
         conn.cursor().executemany("INSERT INTO app_user VALUES (%s, %s, %s)", USERS)
+        conn.execute("INSERT INTO dq_rule_set (version, unmapped_max_share, reserve_max_ratio, fund_change_max_ratio, "
+                     "pending_max_share, created_by) VALUES (1, %(unmapped_max_share)s, %(reserve_max_ratio)s, "
+                     "%(fund_change_max_ratio)s, %(pending_max_share)s, 'finance')", DEFAULT_DQ_RULES)
 
 
 def create_policy(month_key: int, user_id: str = "analyst", **overrides) -> tuple[str, int]:
     values = DEFAULT_POLICY | overrides
+    values["category_rules"] = Jsonb(values["category_rules"])
     policy_id = f"POL-{month_key}"
     with app_db() as conn:
         version = conn.execute("SELECT coalesce(max(version), 0) + 1 AS v FROM policy WHERE policy_id = %s",

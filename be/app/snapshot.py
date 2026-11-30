@@ -29,14 +29,19 @@ def create_snapshot(month_key: int, user_id: str, tau: datetime | None = None) -
     with app_db() as conn:
         count = conn.execute("SELECT count(*) AS n FROM input_snapshot WHERE month_key = %s", (month_key,)).fetchone()["n"]
         snapshot_id = f"SNAP-{month_key}-{count + 1:02d}"
+        rules = conn.execute("SELECT * FROM dq_rule_set ORDER BY version DESC LIMIT 1").fetchone()
         params = {"month_start": start, "month_end": end, "tau": tau, "snapshot_id": snapshot_id,
-                  "prev_month_key": prev, "prev_run_id": approved_run_id(conn, prev)}
+                  "prev_month_key": prev, "prev_run_id": approved_run_id(conn, prev),
+                  "unmapped_max": float(rules["unmapped_max_share"]), "reserve_max": float(rules["reserve_max_ratio"]),
+                  "fund_change_max": float(rules["fund_change_max_ratio"]),
+                  "pending_max": float(rules["pending_max_share"])}
         for name in ("Q1", "Q2", "Q9"):
             run_query(ch, name, params)
         report = rows(ch, "SELECT check_id, check_name, target_table, metric_value, threshold, status, details "
                           "FROM mart_dq_result WHERE snapshot_id = {snapshot_id:String} ORDER BY check_id", params)
         passed = all(r["status"] != "FAIL" for r in report)
-        conn.execute("INSERT INTO input_snapshot (snapshot_id, month_key, audit_as_of, dq_passed, dq_report, created_by) "
-                     "VALUES (%s, %s, %s, %s, %s, %s)",
-                     (snapshot_id, month_key, tau, passed, json.dumps(report, default=float), user_id))
-    return {"snapshot_id": snapshot_id, "month_key": month_key, "audit_as_of": tau, "dq_passed": passed, "dq_report": report}
+        conn.execute("INSERT INTO input_snapshot (snapshot_id, month_key, audit_as_of, dq_passed, dq_report, "
+                     "dq_rule_version, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s)",
+                     (snapshot_id, month_key, tau, passed, json.dumps(report, default=float), rules["version"], user_id))
+    return {"snapshot_id": snapshot_id, "month_key": month_key, "audit_as_of": tau, "dq_passed": passed,
+            "dq_report": report, "dq_rule_version": rules["version"]}

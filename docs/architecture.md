@@ -100,6 +100,7 @@ The three users of slide 14 are demo users without passwords; the user interface
 | Calculate payouts | Yes | No | No |
 | Submit a plan or a run | Only the user who created it | | |
 | Approve or reject a plan or a run | No | Yes, if not its creator | No |
+| Save a new version of the business limits of the quality gate | No | Yes | Yes |
 | Pay an approved run | No | No | Yes |
 
 Additional rules: an infeasible plan or run cannot be approved; a payout run can be approved only when its snapshot passed the quality gate; at most one plan and one payout run per month can be approved (database constraint); only an approved run can be paid or exported. Every status change is recorded in the decision log.

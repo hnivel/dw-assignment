@@ -76,3 +76,30 @@
         \item Two levels of decision: the LP sets the quota of each segment, and the recommender chooses which creators in the segment get it.
     \end{itemize}
 \end{frame}
+
+%---------------------------------------------------------
+\begin{frame}[t]{Type of decision: what the models decide and what people decide}
+    \begin{columns}[T]
+        \begin{column}{0.48\textwidth}
+            \begin{block}{Structured: the monthly computation}
+                \small
+                Once the policy is fixed, the rates, top-ups and traffic quotas follow from the data by a known method: the LPs compute them exactly, every month, in milliseconds.
+            \end{block}
+        \end{column}
+        \begin{column}{0.48\textwidth}
+            \begin{alertblock}{Semistructured: the choice of policy}
+                \small
+                \begin{itemize}
+                    \setlength{\itemsep}{1pt}
+                    \item The goals conflict and no agreed weights exist: a higher floor costs top-up and rate cuts; more traffic for new creators costs watch time.
+                    \item Some factors are outside the data: creator relations, competitor offers, a holiday such as Tet, the risk of public criticism.
+                    \item Two people decide: the analyst proposes, the approver accepts or rejects.
+                \end{itemize}
+            \end{alertblock}
+        \end{column}
+    \end{columns}
+
+    \vspace{0.2cm}
+    \small
+    The parameters are where this judgement enters the model. The DSS automates the structured part and supports the judgement with side-by-side scenarios, what-if curves and goal seeking; it does not choose the policy (Gorry and Scott Morton: semistructured when some phases need judgement).
+\end{frame}
