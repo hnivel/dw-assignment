@@ -97,19 +97,20 @@ Payout runs and plans follow the life cycle of Figure~\ref{fig:lifecycle}. The t
 \begin{figure}[H]
 \centering
 \begin{tikzpicture}[
-    st/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!8, font=\small\bfseries,
-               minimum width=2.5cm, minimum height=0.85cm},
-    ar/.style={-{Stealth[length=2.5mm]}, thick, bkblue},
-    lb/.style={font=\scriptsize, text=black!70}]
-    \node[st] (d) at (0,0) {DRAFT};
-    \node[st] (s) at (4,0) {SUBMITTED};
-    \node[st] (a) at (8,0) {APPROVED};
-    \node[st] (p) at (12,0) {PAID};
-    \node[st] (r) at (8,-1.6) {REJECTED};
-    \draw[ar] (d) -- node[lb, above=2pt] {Analyst (preparer)} (s);
-    \draw[ar] (s) -- node[lb, above=2pt] {Approver} (a);
-    \draw[ar] (a) -- node[lb, above=2pt] {Finance} (p);
-    \draw[ar] (s) |- node[lb, pos=0.75, above] {Approver} (r);
+  st/.style={draw=bkblue, thick, rounded corners=3pt, fill=bkblue!8, font=\small\bfseries, minimum width=2.5cm, minimum height=0.85cm},
+  ar/.style={-{Stealth[length=2.5mm]}, thick, bkblue},
+  lb/.style={font=\scriptsize, text=black!70, align=center}
+]
+  \node[st] (d) at (0,0) {DRAFT};
+  \node[st] (s) at (4.8,0) {SUBMITTED};
+  \node[st] (a) at (9.6,0) {APPROVED};
+  \node[st] (p) at (14.4,0) {PAID};
+  \node[st] (r) at (9.6,-1.6) {REJECTED};
+
+  \draw[ar] (d) -- node[lb, above=2pt] {Analyst\\(preparer)} (s);
+  \draw[ar] (s) -- node[lb, above=2pt] {Approver} (a);
+  \draw[ar] (a) -- node[lb, above=2pt] {Finance} (p);
+  \draw[ar] (s) |- node[lb, pos=0.75, above=2pt] {Approver} (r);
 \end{tikzpicture}
 \caption{Life cycle of a payout run; plans follow the same states without PAID}
 \label{fig:lifecycle}
