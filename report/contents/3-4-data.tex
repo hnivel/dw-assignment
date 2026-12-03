@@ -302,7 +302,7 @@ The system uses two database systems (Table~\ref{tab:stores}). The warehouse wor
 \hline
  & \textbf{ClickHouse 24.8 (warehouse)} & \textbf{PostgreSQL 16 (application)} \\
 \hline
-Holds & All warehouse layers: 43 tables and 18 views & Users, snapshots, policies, gate limits, payout runs, plans, decision log: 7 tables \\
+Holds & All warehouse layers: 43 tables and 18 views & Users, snapshots, policies, gate limits, payout runs, plans, decision log, month summaries: 8 tables \\
 \hline
 Workload & Monthly scans and aggregations; append-only loads & Few rows; changing status; concurrent approvals \\
 \hline

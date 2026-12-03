@@ -116,7 +116,7 @@ Payout runs and plans follow the life cycle of Figure~\ref{fig:lifecycle}. The t
 \label{fig:lifecycle}
 \end{figure}
 
-An approval is accepted only if four conditions hold: the approver did not prepare the item; the result is feasible; for a payout run, its snapshot passed the quality gate; and no other run (or plan) of the same month is already approved. The first condition implements the separation of duties of Section~\ref{sec:problem-makers}; the third makes data quality a precondition of the decision; the fourth allows at most one approved decision per month, so that the organization acts on a single decision. Every transition is appended to a decision log with the user, the time and an optional comment.
+An approval is accepted only if four conditions hold: the approver did not prepare the item; the result is feasible; for a payout run, its snapshot passed the quality gate; and no other run (or plan) of the same month is already approved. The first condition implements the separation of duties of Section~\ref{sec:problem-makers}; the third makes data quality a precondition of the decision; the fourth allows at most one approved decision per month, so that the organization acts on a single decision. Every transition is appended to a decision log with the user, the time and a comment; a rejection requires the comment, so the reason is recorded. Once the run of a month is paid, the month is closed: the application refuses to load, freeze or calculate anything more for it, so the paid run remains the final decision of the month.
 
 \subsubsection{What-if and sensitivity analysis}
 
@@ -160,7 +160,7 @@ Goal seeking, which works backwards from a desired output to the input that prod
     \item \textbf{Budget that limits the rate cut:} the answer is the smallest budget, up to twice the current one, for which no category rate falls by more than a given share against last month; a larger budget lets the rates stay closer to last month.
 \end{itemize}
 
-Section~\ref{sec:eval-quality} reports both answers for February 2026, the month of the Tết surge. The answers are information for the decision, not automatic changes: to use them, the analyst saves a new policy version and calculates again.
+Section~\ref{sec:eval-quality} reports both answers for February 2026, the month of the Tết surge. The answers are information for the decision, not automatic changes: to use them, the analyst saves a new policy version and calculates again. Before that step, the analyst can run a trial, which solves the Pay LP, or on the Plan page the Plan LP, with unsaved parameters on the frozen data and shows the result beside the stored results. A trial is never stored, so it supports what-if analysis on any parameter without creating a run or plan of the month.
 
 \subsubsection{Reproduction of a run}
 

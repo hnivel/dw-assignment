@@ -26,6 +26,8 @@
     \node[ent=bkblue] (e) at (12.95,-4.1) {\ent{exposure\_plan}{segment impressions}{
         \pk{plan\_id}{}\\ \fk{policy\_id, version}{}\\ \at{status}{no PAID}\\ \fk{created\_by, decided\_by}{}\\ \hline
         \cn{one APPROVED plan}\\ \cn{per month}}};
+    \node[ent=bkblue] (m) at (4.0,-5.75) {\ent{month\_simulation}{summary of a simulated month}{
+        \pk{month\_key}{}\\ \at{summary}{JSONB}\\ \fk{created\_by}{}\\ \at{created\_at}{}}};
     \draw[lk] (u.south -| 1,0) -- node[lb, pos=0.1, right] {1} node[lb, pos=0.9, right] {N} (l.north -| 1,0);
     \draw[lk] (d.east |- 0,-0.6) -- node[lb, pos=0.15, above] {1} node[lb, pos=0.85, above] {N} (s.west |- 0,-0.6);
     \draw[lk] (s.east |- 0,-0.6) -- node[lb, pos=0.15, above] {1} node[lb, pos=0.85, above] {N} (r.west |- 0,-0.6);

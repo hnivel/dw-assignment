@@ -129,9 +129,11 @@ The Plan LP is solved before the month. Its decision $x_s$ is the number of impr
 \text{s.t. } & \textstyle\sum_s x_s = T && \text{C1 (traffic)} \\
 & x_{\mathrm{NEW}} \ge d_{\min} N_{\mathrm{NEW}} && \text{C2 (opportunity)} \\
 & \max(\psi_s L_s, \sigma_s T) \le x_s \le \upsilon_s L_s, \quad s \in \{T1, T2, T3\} && \text{C3 (stability)} \\
-& \textstyle\sum_s p_s x_s \le B_t && \text{C4 (budget)} \\
+& \textstyle\sum_s \bar{p}_s x_s \le B_t, \quad \bar{p}_s = p_s \sum_{s'} L_{s'} / T && \text{C4 (budget)} \\
 & x_s \ge 0
 \end{align*}
+
+Constraint C4 prices the impressions at last month's pay per impression scaled by $\sum_s L_s / T$, because the Pay LP spends exactly $B_t$ after the month and therefore lowers every rate by this factor when the capacity exceeds last month's traffic. Without the scaling, a capacity increase would appear more expensive than it will be, and the budget constraint would push the extra traffic to the cheapest segment rather than to the segment with the most watch time. When $T = \sum_s L_s$, as in the worked example below, the factor equals 1.
 
 The minimum share of new creators is $s_{\mathrm{new}} = d_{\min} N_{\mathrm{NEW}} / T$. Combining C1 and C3 yields a hard limit on that share, which the application computes and shows before solving:
 \begin{equation*}
@@ -141,7 +143,7 @@ The limit makes the fairness trade-off of Section~\ref{sec:problem-fairness} vis
 
 The lower band of C3 is relative to last month, so a tier held at its lower band every month keeps only $\psi^n$ of its traffic after $n$ months ($0.8^6 \approx 26\%$). The minimum share $\sigma_s$ is relative to the traffic of the month and does not compound; it is an extension that lets the decision makers bound such a gradual loss.
 
-After solving, the plan reports the change of each segment against last month, the forecast watch time, the forecast pay, and the \textbf{forecast top-up}: assuming that the merit of each protected creator scales with the traffic of the creator's segment, $\sum_{i} \max(0, F_i - \mathit{merit}_i^{\mathrm{last}} \cdot x_{s(i)}/L_{s(i)})$. The forecast top-up is reported and not constrained, because the actual top-up is decided by the Pay LP on real views; the approver judges whether the forecast is acceptable.
+After solving, the plan reports the change of each segment against last month, the forecast watch time, the forecast pay, and the \textbf{forecast top-up}: assuming that the merit of each protected creator scales with the traffic of the creator's segment, $\sum_{i} \max(0, F_i - \mathit{merit}_i^{\mathrm{last}} \cdot x_{s(i)}/L_{s(i)} \cdot \sum_s L_s / T)$. The forecast top-up is reported and not constrained, because the actual top-up is decided by the Pay LP on real views; the approver judges whether the forecast is acceptable.
 
 \subsubsection{Worked example of the Plan LP}
 \label{sec:plan-example}

@@ -82,7 +82,7 @@ The repository contains the backend, the frontend, the schemas and the documenta
 \hline
 \textbf{Module} & \textbf{Responsibility} \\
 \hline
-\texttt{be/app/main.py} & HTTP API with 31 endpoints; the selected user is sent in the \texttt{X-User} header and each endpoint that changes data checks the role \\
+\texttt{be/app/main.py} & HTTP API with 34 endpoints; the selected user is sent in the \texttt{X-User} header and each endpoint that changes data checks the role \\
 \hline
 \texttt{be/app/sources.py}, \texttt{etl.py}, \texttt{etl\_sql/} & Attachment of the six sources as ClickHouse databases and the ETL batch as of a cut-off, one SQL file per step \\
 \hline
@@ -109,7 +109,7 @@ The repository contains the backend, the frontend, the schemas and the documenta
 \label{sec:app-appdb}
 
 The warehouse is designed in Section~\ref{sec:data}, and Appendix~2 lists its 43 tables and 18 views. 
-The application database holds the records that people create, change and approve, in seven tables (Figure~\ref{fig:app-er}): the three demonstration users, the frozen snapshots with the version of the gate limits they used, the immutable policy versions with their category priority rules, the versions of the business limits of the quality gate, the payout runs, the traffic plans, and an append-only decision log.
+The application database holds the records that people create, change and approve, in eight tables (Figure~\ref{fig:app-er}): the three demonstration users, the frozen snapshots with the version of the gate limits they used, the immutable policy versions with their category priority rules, the versions of the business limits of the quality gate, the payout runs, the traffic plans, an append-only decision log, and the summary of each simulated month.
 
 \begin{figure}[H]
     \centering
@@ -130,7 +130,7 @@ CREATE TABLE payout_run (
 CREATE UNIQUE INDEX one_approved_payout_run_per_month ON payout_run (month_key) WHERE status IN ('APPROVED', 'PAID');
 \end{lstlisting}
 
-Each status change runs in one transaction that locks the item with \texttt{SELECT ... FOR UPDATE}, checks the role and the current status, refuses the approval of an infeasible result or of a run whose snapshot failed the gate, and appends a row to the decision log. A violated rule is returned as an HTTP status code: 403 for a wrong role or a decision on one's own item, 409 for a wrong status, an infeasible result, a failed gate or a second approval in the month, and 404 for an unknown item.
+Each status change runs in one transaction that locks the item with \texttt{SELECT ... FOR UPDATE}, checks the role and the current status, refuses the approval of an infeasible result or of a run whose snapshot failed the gate, and appends a row to the decision log. A violated rule is returned as an HTTP status code: 403 for a wrong role or a decision on one's own item, 409 for a wrong status, an infeasible result, a failed gate or a second approval in the month, and 404 for an unknown item. A month whose run is paid is closed: every endpoint that would add data or results to it, from the simulation and the ETL to the payout runs, plans and trials, returns 409, so that the paid run remains the final result of the month.
 
 \subsection{System Features}
 \label{sec:app-ui}
@@ -158,9 +158,11 @@ Calculate the payouts & R3 & Payouts; \texttt{POST /api/runs} & Pay LP and basel
 \hline
 Goal seeking & R4 & Payouts; \texttt{POST /api/runs/\{id\}/seek-floor}, \texttt{/seek-fund} & Bisection over repeated Pay LP solves \\
 \hline
+Trial calculation & R4 & Payouts, Plan; \texttt{POST /api/trials/pay}, \texttt{/api/trials/plan} & Pay LP or Plan LP with unsaved parameters on frozen data; nothing stored \\
+\hline
 Explain a payout & R6 & Payouts; \texttt{GET /api/runs/\{id\}/\allowbreak creators/\{creator\}} & Decomposition of pay per category \\
 \hline
-Submit, approve, pay & R5 & Plan, Payouts; \texttt{POST /api/decisions/...}, \texttt{/api/runs/\{id\}/pay} & Transactions, unique index, decision log \\
+Submit, approve, pay & R5 & Plan, Payouts; \texttt{POST /api/decisions/...}, \texttt{/api/runs/\{id\}/pay} & Transactions, unique index, decision log with the reason of a rejection; paid months closed \\
 \hline
 Reproduce a run & R5 & Models; \texttt{POST /api/runs/\{id\}/rerun} & Solve again from snapshot and policy version \\
 \hline
@@ -171,11 +173,11 @@ Review the month & R1 & Review; \texttt{GET /api/exposure/\{month\}/review} & Pl
 \label{tab:app-features}
 \end{table}
 
-\paragraph{Load and freeze the month (R1, R2).} After month close, the analyst loads the month from the six sources and then freezes it on the Month data page. Loading runs one ETL batch as of the cut-off (Section~\ref{sec:etl}); freezing builds the marts as known at $\tau$ and runs the quality gate, whose business limits are passed to the query as parameters from the latest version of \texttt{dq\_rule\_set}. The page shows the cut-off, the gate result and the six checks with their measured values, their limits and whether each limit is fixed or set by the business (Figure~\ref{fig:ui-pay-data-gate}). Below the gate, the approver or Finance edits the business limits of checks 3, 4 and 5 and saves them as a new version (Figure~\ref{fig:ui-pay-data-limits}); the analyst sees them read-only. The lower part of the page lists the rows set aside per source and reason, and the rows received, set aside and accepted for every source table.
+\paragraph{Load and freeze the month (R1, R2).} After month close, the analyst loads the month from the six sources and then freezes it on the Month data page. Loading runs one ETL batch as of the cut-off (Section~\ref{sec:etl}); freezing builds the marts as known at $\tau$ and runs the quality gate, whose business limits are passed to the query as parameters from the latest version of \texttt{dq\_rule\_set}. The page shows the cut-off, the gate result and the six checks in the order 1 to 6 with their measured values, their limits and their results (Figure~\ref{fig:ui-pay-data-gate}); for the budget check, the measured reserve and change of the fund appear next to the limits of the version used. When a newer version of the limits exists, a notice asks the analyst to freeze the month again to apply it. Below the gate, the approver or Finance edits the business limits of checks 3, 4 and 5 and saves them as a new version (Figure~\ref{fig:ui-pay-data-limits}); the analyst sees them read-only. The lower part of the page lists the rows set aside per source and reason, and the rows received, set aside and accepted for every source table.
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.8\linewidth]{ui/pay-data-gate.png}
+    \includegraphics[width=\linewidth]{ui/pay-data-gate.png}
     \caption{Month data page, May 2026: the quality gate}
     \label{fig:ui-pay-data-gate}
 \end{figure}
@@ -187,7 +189,7 @@ Review the month & R1 & Review; \texttt{GET /api/exposure/\{month\}/review} & Pl
     \label{fig:ui-pay-data-limits}
 \end{figure}
 
-\paragraph{Plan the traffic (R3, R4).} The Plan page prepares the traffic decision. Its indicators show the capacity forecast $T$, the limit $s_{\mathrm{new}}^{\max}$, the minimum share of new creators derived from $d_{\min}$ and the forecast top-up; below them, the analyst edits the policy of the month and saves it as a new version. The plan lists the planned impressions and their change per segment, and two what-if curves show the watch time against the share of new creators and against the budget (Figure~\ref{fig:ui-plan-may-result}). Before solving, \texttt{solve\_plan} computes the lower bound $\max(\psi_s L_s, \sigma_s T)$ of each established tier and reports infeasibility at once when a lower bound exceeds the upper band. For an infeasible plan the page states the cause: in February 2026 the limit $s_{\mathrm{new}}^{\max}$ lies far above the required share, so the notice names the actual cause, namely that the forecast traffic priced at last month's rates exceeds the budget (Figure~\ref{fig:ui-plan-feb}).
+\paragraph{Plan the traffic (R3, R4).} The Plan page prepares the traffic decision. Its indicators show the capacity forecast $T$ with its change against last month, the budget $B$ with its calculation, the limit $s_{\mathrm{new}}^{\max}$, the minimum share of new creators derived from $d_{\min}$, the planned watch time and the forecast top-up; below them, the analyst edits the policy of the month and saves it as a new version. The same policy editor appears on the Payouts page and groups the fields by the model that uses them (budget and floor for both models, traffic plan, payout rules), because the policy is one commitment for the month and must be complete whichever page saves it. The plan lists per segment the planned impressions, their change, the limit that the segment reached, the forecast watch time, pay and top-up, and a total row that states whether the budget binds, and two what-if curves show the watch time against the share of new creators and against the budget (Figure~\ref{fig:ui-plan-may-result}). Before solving, \texttt{solve\_plan} computes the lower bound $\max(\psi_s L_s, \sigma_s T)$ of each established tier and reports infeasibility at once when a lower bound exceeds the upper band. For an infeasible plan the page states the cause: either the required share of new creators exceeds $s_{\mathrm{new}}^{\max}$, or the forecast traffic, priced at last month's rates adjusted for the change in capacity, exceeds the budget.
 
 \begin{figure}[H]
     \centering
@@ -196,14 +198,7 @@ Review the month & R1 & Review; \texttt{GET /api/exposure/\{month\}/review} & Pl
     \label{fig:ui-plan-may-result}
 \end{figure}
 
-\begin{figure}[H]
-    \centering
-    \includegraphics[width=0.7\linewidth]{ui/plan-feb.png}
-    \caption{Plan page, February 2026: an infeasible plan and its reason}
-    \label{fig:ui-plan-feb}
-\end{figure}
-
-\paragraph{Calculate the payouts (R3).} The calculation loads the inputs of one snapshot and one policy version once, refuses to start when the floors alone exceed the budget, and solves the Pay LP, B2 and B1 on exactly the same data. \texttt{solve\_pay} passes the two stages of Section~\ref{sec:pay-lp} to \texttt{scipy.optimize.linprog} with the HiGHS method: one row for the budget equality, one row per protected creator for the floor, and one row $m_{kl}\, r_l - r_k \le 0$ per category priority rule; stage 2 adds $\delta$, two rows per category and the top-up tolerance. The pay amounts are rounded with the largest remainder method (Listing~\ref{lst:app-round}), so that the rounded amounts of the Pay LP and of B2 sum to the budget exactly. The Payouts page summarizes the Pay LP run, shows the three scenarios side by side with every broken rule in red, and compares the rate of each category with last month's rate (Figure~\ref{fig:ui-payouts-compare}).
+\paragraph{Calculate the payouts (R3).} The calculation loads the inputs of one snapshot and one policy version once, refuses to start when the floors alone exceed the budget, and solves the Pay LP, B2 and B1 on exactly the same data. \texttt{solve\_pay} passes the two stages of Section~\ref{sec:pay-lp} to \texttt{scipy.optimize.linprog} with the HiGHS method: one row for the budget equality, one row per protected creator for the floor, and one row $m_{kl}\, r_l - r_k \le 0$ per category priority rule; stage 2 adds $\delta$, two rows per category and the top-up tolerance. The pay amounts are rounded with the largest remainder method (Listing~\ref{lst:app-round}), so that the rounded amounts of the Pay LP and of B2 sum to the budget exactly. The Payouts page summarizes the Pay LP run, shows the three scenarios side by side with every broken rule in red, including the total top-up, the creators topped up and the largest rate cut and rise, and compares the rate and the weighted views of each category with last month (Figure~\ref{fig:ui-payouts-compare}), so that a rate cut can be read against the growth of the views it pays.
 
 \begin{lstlisting}[language=Python, caption={Largest remainder rounding (\texttt{be/app/solver.py})}, label={lst:app-round}]
 def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
@@ -225,6 +220,8 @@ def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
 
 \paragraph{Goal seeking (R4).} The goal-seeking panel answers the two backward questions of Section~\ref{sec:modelmgmt} on the frozen data of the month (Figure~\ref{fig:ui-goal-seeking}). Both questions solve the Pay LP repeatedly and search by bisection: the floor ratio in $[0, 1]$ to a tolerance of $10^{-4}$, and the budget in $[0, 2B_t]$ until the interval is narrower than $10^{-4} B_t$, with no answer when even $2B_t$ does not suffice. The answers inform the decision; to apply one, the analyst saves a new policy version and calculates again.
 
+\paragraph{Trial calculation (R4).} On the Payouts page, the analyst can change the policy in the editor and press Try, which solves the Pay LP with the unsaved values on the frozen data of the month and adds the result to the comparison of scenarios; Reset restores the policy version, and Save as new version makes the values official. Each goal-seeking answer has a Try this value button that writes the answer into the editor and runs a trial, and the Plan page offers the same Try action for the Plan LP. A trial is never stored, so it is not a run or plan of the month and cannot be submitted, approved or paid; only the Analyst may run one.
+
 \begin{figure}[H]
     \centering
     \includegraphics[width=0.8\linewidth]{ui/goal-seeking.png}
@@ -232,7 +229,7 @@ def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
     \label{fig:ui-goal-seeking}
 \end{figure}
 
-\paragraph{Explain a payout (R6).} Selecting a creator opens the decomposition of the payout into the amount earned on views, the top-up and the fraud correction, and, per category, the qualified views, the views removed as fraud, the views held for pending audits, the views released from earlier months, the average completion and the engagement bonus (Figure~\ref{fig:ui-explain}). The approver can therefore answer a creator's question about a payout from the same data that produced it.
+\paragraph{Explain a payout (R6).} Selecting a creator opens the decomposition of the payout into the amount earned on views, the top-up and the fraud correction, and, per category, the qualified views, the views removed as fraud, the views held for pending audits, the views released from earlier months, the paid and weighted views and the engagement bonus, and, for a protected creator, the floor with its base, the mean pay of the last three months (Figure~\ref{fig:ui-explain}). The approver can therefore answer a creator's question about a payout from the same data that produced it.
 
 \begin{figure}[H]
     \centering
@@ -241,7 +238,7 @@ def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
     \label{fig:ui-explain}
 \end{figure}
 
-\paragraph{Approve, pay and reproduce (R5).} The analyst submits one run or plan, and the approver approves or rejects it under the rules of Section~\ref{sec:app-appdb}; the approval of a payout run also writes the settlement ledger. When Finance pays the approved run, the application replaces the rows of the period in the Finance source table \texttt{creator\_payout} with one row per creator (gross amount, top-up, adjustment, personal income tax of 10\% on net amounts of 2,000,000 VND or more, net amount and payment date), and the next ETL batch loads them as next month's last pay. The Models page presents the model directory, in which each model states its inputs, policy settings, decisions, constraints and outputs (Figure~\ref{fig:ui-models-directory}), followed by the policy versions, the decision log and the run registry. In the run registry, a stored run can be solved again from its snapshot and policy version and compared with the stored pay of every creator (Figure~\ref{fig:ui-models-registry}).
+\paragraph{Approve, pay and reproduce (R5).} The analyst submits one run or plan, and the approver approves or rejects it under the rules of Section~\ref{sec:app-appdb}; a rejection requires a reason, which the decision log stores, and once an item of the month is approved, the page replaces Approve on the other items with a note. The approval of a payout run also writes the settlement ledger. When Finance pays the approved run, the application replaces the rows of the period in the Finance source table \texttt{creator\_payout} with one row per creator (gross amount, top-up, adjustment, personal income tax of 10\% on net amounts of 2,000,000 VND or more, net amount and payment date), and the next ETL batch loads them as next month's last pay. The Models page presents the model directory, in which each model states its inputs, policy settings, decisions, constraints and outputs (Figure~\ref{fig:ui-models-directory}), followed by the policy versions with the fields changed from the previous version, the decision log and the run registry with the run and snapshot identifiers. In the run registry, a stored run can be solved again from its snapshot and policy version and compared with the stored pay of every creator (Figure~\ref{fig:ui-models-registry}).
 
 \begin{figure}[H]
     \centering
@@ -253,15 +250,15 @@ def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
 \begin{figure}[H]
     \centering
     \includegraphics[width=0.95\linewidth]{ui/models-registry.png}
-    \caption{Models page, May 2026: the run registry with the reproduction of each run}
+    \caption{Models page, May 2026: the run registry, from which each run can be reproduced}
     \label{fig:ui-models-registry}
 \end{figure}
 
-\paragraph{Review the month.} The Review page compares the approved plan with what the month delivered and what the creators were paid, per segment, and offers further analyses such as traffic concentration, Tier 1 retention and the new-creator cohort (Figure~\ref{fig:ui-review}).
+\paragraph{Review the month.} The Review page compares the approved plan, named with its policy version, with what the month delivered and what the creators were paid, per segment, including the forecast top-up against the top-up paid, and offers further analyses such as traffic concentration, Tier 1 retention and the new-creator cohort (Figure~\ref{fig:ui-review}).
 
 \begin{figure}[H]
     \centering
-    \includegraphics[width=0.7\linewidth]{ui/review.png}
+    \includegraphics[width=0.95\linewidth]{ui/review.png}
     \caption{Review page, May 2026: plan against actual}
     \label{fig:ui-review}
 \end{figure}
@@ -269,7 +266,7 @@ def largest_remainder(amounts: dict[str, float], target: int) -> dict[str, int]:
 \subsection{World Simulator}
 \label{sec:app-sim}
 
-No real platform data was available to the team, and real creator payouts could not be used for privacy and confidentiality reasons. A world simulator (\texttt{be/app/world.py}) therefore simulates the platform and its recommender. It is not part of the DSS: it writes only into the six source databases, with the timestamps that the operational systems would give the rows, and the ETL reads the sources as it would read real ones. The simulator writes one month at a time, after the plan of that month has been approved, so that the traffic of each segment can follow the plan and each ETL batch sees the sources as they were at its cut-off.
+No real platform data was available to the team, and real creator payouts could not be used for privacy and confidentiality reasons. A world simulator (\texttt{be/app/world.py}) therefore simulates the platform and its recommender. It is not part of the DSS: it writes only into the six source databases, with the timestamps that the operational systems would give the rows, and the ETL reads the sources as it would read real ones. The simulator writes one month at a time, after the plan of that month has been approved, so that the traffic of each segment can follow the plan and each ETL batch sees the sources as they were at its cut-off. The Recommender page runs this step and shows the organic and served impressions and views per segment; the application stores this summary in the table \texttt{month\_simulation}, so that it remains available after the run.
 
 \textbf{Seeding.} The simulator creates 2,000 creators by default, joined between June 2024 and the first month, with a tier mix of 7\% Gold (Tier 1), 25\% Silver (Tier 2) and 68\% Bronze (Tier 3), category mappings, the holiday calendar, the provinces and countries, a Finance budget of 5,000,000,000 VND with a reserve of 4\% for every month, and the first capacity forecast.
 
