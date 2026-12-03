@@ -76,6 +76,14 @@ def approve_plan(month_key: int, policy: tuple[str, int]) -> dict:
     return plan
 
 
+def simulate(month_key: int, user_id: str = "analyst") -> dict:
+    summary = world.simulate_month(month_key, planned_impressions(month_key))
+    with app_db() as conn:
+        conn.execute("INSERT INTO month_simulation (month_key, summary, created_by) VALUES (%s, %s, %s)",
+                     (month_key, Jsonb(summary), user_id))
+    return summary
+
+
 def pay_month(month_key: int, policy: tuple[str, int]) -> tuple[dict, list[str]]:
     etl.run(months.default_tau(month_key))
     snapshot = create_snapshot(month_key, "analyst")
@@ -87,7 +95,7 @@ def pay_month(month_key: int, policy: tuple[str, int]) -> tuple[dict, list[str]]
 
 
 def report(month_key: int, snapshot: dict, run_ids: list[str], simulated: dict, plan: dict | None) -> None:
-    kpis = {(r["run_id"], r["kpi_name"]): r["value"] for r in run_query(warehouse(), "Q5", {"run_ids": run_ids})[0]}
+    kpis = {(r["run_id"], r["kpi_name"]): r["value"] for r in run_query(warehouse(), "Q5", {"run_ids": run_ids, "prev_run_id": ""})[0]}
     impressions = simulated["impressions"]
     new_share = impressions["NEW"] / sum(impressions.values())
     line = [f"{month_key}: gate {'PASS' if snapshot['dq_passed'] else 'FAIL'}", f"NEW share {new_share:.1%}"]
@@ -120,7 +128,7 @@ def main() -> None:
     for k, month_key in enumerate(month_keys[:args.history]):
         policy = create_policy(month_key)
         plan = approve_plan(month_key, policy) if k else None
-        simulated = world.simulate_month(month_key, planned_impressions(month_key))
+        simulated = simulate(month_key)
         snapshot, run_ids = pay_month(month_key, policy)
         report(month_key, snapshot, run_ids, simulated, plan)
     for month_key in month_keys[args.history:]:

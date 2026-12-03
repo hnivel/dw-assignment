@@ -13,8 +13,9 @@ SELECT 'PAYOUT_RUN', run_id, month_key, kv.1, 'ALL', 'ALL', kv.2, kv.3, now64(3)
 FROM
 (
     SELECT s.run_id AS run_id, s.month_key AS month_key, s.total_payout, s.total_topup,
-           s.floor_violations, s.protected_creators, s.creators_paid,
-           {distributable_vnd:Float64} AS distributable, c.category_rules_broken, c.max_rpm_change
+           s.floor_violations, s.protected_creators, s.creators_paid, s.creators_topped_up,
+           {distributable_vnd:Float64} AS distributable, c.category_rules_broken, c.max_rpm_change,
+           c.max_rate_cut, c.max_rate_rise
     FROM
     (
         SELECT run_id, any(month_key) AS month_key,
@@ -22,7 +23,8 @@ FROM
                toFloat64(sum(topup_vnd_exact))                                           AS total_topup,
                countIf(is_protected AND payout_gross_vnd < ifNull(floor_vnd, 0))         AS floor_violations,
                countIf(is_protected)                                                     AS protected_creators,
-               countIf(payout_gross_vnd > 0)                                             AS creators_paid
+               countIf(payout_gross_vnd > 0)                                             AS creators_paid,
+               countIf(topup_vnd_exact > 0)                                              AS creators_topped_up
         FROM dss_run_creator_payout
         WHERE run_id = {run_id:String}
         GROUP BY run_id
@@ -35,7 +37,9 @@ FROM
                           AND rates[cat] < k * rates[ref] - 0.01,
                           {rule_category:Array(String)}, {rule_reference:Array(String)}, {rule_ratio:Array(Float64)})
                                                                                          AS category_rules_broken,
-               maxIf(abs(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1), rpm_prev_vnd > 0) AS max_rpm_change
+               maxIf(abs(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1), rpm_prev_vnd > 0) AS max_rpm_change,
+               maxIf(greatest(1 - toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd), 0), rpm_prev_vnd > 0) AS max_rate_cut,
+               maxIf(greatest(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1, 0), rpm_prev_vnd > 0) AS max_rate_rise
         FROM dss_run_category_rpm
         WHERE run_id = {run_id:String}
         GROUP BY run_id
@@ -48,5 +52,9 @@ ARRAY JOIN [
     ('protected_creators', toFloat64(protected_creators),       'count'),
     ('creators_paid',      toFloat64(creators_paid),            'count'),
     ('category_rules_broken', toFloat64(category_rules_broken), 'count'),
-    ('max_rpm_change',     max_rpm_change,                      'ratio')
+    ('max_rpm_change',     max_rpm_change,                      'ratio'),
+    ('max_rate_cut',       max_rate_cut,                        'ratio'),
+    ('max_rate_rise',      max_rate_rise,                       'ratio'),
+    ('total_topup_vnd',    total_topup,                         'vnd'),
+    ('creators_topped_up', toFloat64(creators_topped_up),       'count')
 ] AS kv;

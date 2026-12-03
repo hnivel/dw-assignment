@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from . import months
 from .db import app_db, rows, run_query, source_mysql, warehouse
 from .snapshot import approved_run_id, reserve_carry_in
-from .modeling import PayInputs, seek_budget_for_rate_cut, seek_floor_ratio
+from .modeling import PayInputs, pay_kpis, seek_budget_for_rate_cut, seek_floor_ratio
 from .solver import CATEGORIES, largest_remainder, solve_pay
 from .workflow import WorkflowError, log_change
 
@@ -26,12 +26,20 @@ def _dec(value: float, places: int = 6) -> Decimal:
     return round(Decimal(repr(float(value))), places)
 
 
-def _load(conn, ch, snapshot_id: str, policy_id: str, policy_version: int) -> dict:
+def override_policy(policy: dict, overrides: dict) -> dict:
+    """The policy with trial values; B = fund x (1 - reserve) as in the policy table."""
+    merged = dict(policy) | overrides
+    return merged | {"distributable_vnd": round(float(merged["fund_vnd"]) * (1 - float(merged["reserve_ratio"])))}
+
+
+def _load(conn, ch, snapshot_id: str, policy_id: str, policy_version: int, overrides: dict | None = None) -> dict:
     snapshot = conn.execute("SELECT * FROM input_snapshot WHERE snapshot_id = %s", (snapshot_id,)).fetchone()
     policy = conn.execute("SELECT * FROM policy WHERE policy_id = %s AND version = %s",
                           (policy_id, policy_version)).fetchone()
     if not snapshot or not policy:
         raise RunError("Unknown snapshot or policy")
+    if overrides:
+        policy = override_policy(policy, overrides)
     inputs, prev_rate_rows, adjustment_rows = run_query(ch, "Q3", {
         "snapshot_id": snapshot_id, "prev_run_id": approved_run_id(conn, months.previous(snapshot["month_key"])),
         "bonus_max": float(policy["bonus_max_ratio"]), "cr_low": float(policy["cr_low_ratio"]),
@@ -214,6 +222,30 @@ def rerun(run_id: str) -> dict:
     max_diff = max(diffs, default=0)
     return {"run_id": run_id, "matches": max_diff == 0 and fresh.keys() == stored.keys(), "creators": len(fresh),
             "max_diff_vnd": max_diff}
+
+
+def trial(snapshot_id: str, policy_id: str, policy_version: int, overrides: dict) -> dict:
+    """The Pay LP on a snapshot with a policy whose Pay fields are overridden; nothing is stored."""
+    with app_db() as conn:
+        data = _load(conn, warehouse(), snapshot_id, policy_id, policy_version, overrides)
+    result = {"budget_vnd": round(data["budget"]), "reserve_in_vnd": round(data["reserve_in"]), "solver_status": None,
+              "error": None, "kpis": None, "rates": []}
+    try:
+        _check_floors_within_budget(data)
+    except RunError as exc:
+        return result | {"error": str(exc)}
+    solution = _solve("DSS_LP", data)
+    if solution["status"] == "INFEASIBLE":
+        return result | {"solver_status": solution["status"],
+                         "error": "No rates satisfy the floors, the priority rules and the lowest rate within the budget."}
+    amounts = _pay_amounts(data, solution)
+    rates = {c: round(solution["rates"].get(c, 0.0), 4) for c in CATEGORIES}
+    rates_prev = {c: round(data["rates_prev"].get(c, 0.0), 4) for c in CATEGORIES}
+    topups = {c["creator_id"]: solution["topups"].get(c["creator_id"], 0.0) for c in data["creators"]}
+    kpis = pay_kpis(amounts["pay"], amounts["floor"], topups, rates, rates_prev, data["budget"],
+                    data["policy"]["category_rules"])
+    return result | {"solver_status": solution["status"], "kpis": kpis,
+                     "rates": [{"category": c, "last_month_rpm": rates_prev[c], "trial_rpm": rates[c]} for c in CATEGORIES]}
 
 
 def _pay_inputs(run_id: str) -> PayInputs:

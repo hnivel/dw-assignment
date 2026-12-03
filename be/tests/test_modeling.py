@@ -1,7 +1,7 @@
 """What-if sweep and goal-seeking over the plan LP (slide 10)."""
 import pytest
 
-from app.modeling import (PayInputs, PlanInputs, budget_sweep, max_rate_cut, new_share_from_dose,
+from app.modeling import (PayInputs, PlanInputs, budget_sweep, max_rate_cut, new_share_from_dose, pay_kpis,
                           seek_budget_for_rate_cut, seek_floor_ratio, sweep)
 
 INPUTS = PlanInputs(
@@ -83,3 +83,15 @@ def test_seek_budget_for_rate_cut_slide_8():
     row = seek_budget_for_rate_cut(PAY, max_cut=0.10)
     assert row["budget_vnd"] == pytest.approx(54_000_000, rel=1e-3)
     assert row["max_rate_cut"] <= 0.10 + 1e-6
+
+
+def test_pay_kpis_follow_q4():
+    kpis = pay_kpis(pay={"A": 27_000_000, "B": 20_000_000, "C": 0}, floors={"A": 27_000_000.4, "B": 21_000_000},
+                    topups={"A": 3_000_000, "B": 0}, rates={"ENT": 9_000, "EDU": 11_000, "GENERAL": 10_000, "TECH": 11_500},
+                    rates_prev={"ENT": 10_000, "EDU": 12_000, "GENERAL": 0, "TECH": 10_000}, budget=50_000_000,
+                    category_rules=[{"category": "EDU", "reference": "GENERAL", "ratio": 1.2},
+                                    {"category": "TECH", "reference": "ENT", "ratio": 1.1}])
+    assert kpis == pytest.approx({
+        "budget_accuracy": 0.94, "merit_share": 1 - 3 / 47, "floor_violations": 1, "protected_creators": 2,
+        "creators_paid": 2, "category_rules_broken": 1, "max_rpm_change": 0.15, "max_rate_cut": 0.1,
+        "max_rate_rise": 0.15, "total_topup_vnd": 3_000_000, "creators_topped_up": 1})

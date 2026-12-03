@@ -53,8 +53,8 @@ KIND = {
             "See how device and app version affect viewing quality."),
     "X5":  ("Ad-hoc analysis (SELECT)", "Any time",
             "See how payout is spread across provinces."),
-    "X6":  ("Monitoring (SELECT)", "Daily",
-            "Watch how late data arrives in the warehouse, per source."),
+    "X6":  ("Monitoring (SELECT)", "Review, monthly",
+            "Watch how late the data of a month arrives in the warehouse, per source."),
 }
 
 SLUG = {

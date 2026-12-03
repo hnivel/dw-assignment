@@ -32,7 +32,7 @@ income AS (
     FROM dss_run_creator_payout
     WHERE run_id IN {run_ids:Array(String)}
 )
-SELECT c.creator_id, c.cohort_joined_date,
+SELECT c.creator_id AS creator_id, c.cohort_joined_date,
        sum(t.impressions)                                                          AS impressions_90d,
        sum(v.videos)                                                               AS videos_90d,
        sum(i.payout_gross_vnd)                                                     AS income_90d,

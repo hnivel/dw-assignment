@@ -85,6 +85,11 @@ def test_january_loads_through_the_etl(world):
                      "AND rule_id = 'NO_CREATOR' AND NOT resolved") <= 5
 
 
+def test_new_creators_split_into_month_start_and_joiners(world):
+    january = world["january"]
+    assert 0 < january["joined"] < january["creators"]["NEW"]
+
+
 def test_deterministic(world):
     first, second = world["totals"]
     assert first == second

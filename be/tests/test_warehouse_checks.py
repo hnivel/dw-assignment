@@ -183,7 +183,7 @@ def test_snapshot_freezes_the_audit_adjustment(ch):
 
 
 def test_kpis_one_row_each(ch):
-    assert value(ch, "SELECT count() FROM dss_kpi_result WHERE object_id = 'RUN-202609-001'") == 7
+    assert value(ch, "SELECT count() FROM dss_kpi_result WHERE object_id = 'RUN-202609-001'") == 11
 
 
 def test_segment_baseline_has_four_segments(ch):
@@ -199,6 +199,15 @@ def test_plan_inputs_in_slide_units(ch):
 def test_plan_vs_actual_reports_delivered_traffic(ch):
     rows = ch.results["Q14"][0]
     assert len(rows) == 4 and all(r["delivered_m"] > 0 for r in rows)
+    assert all(r["forecast_topup_vnd"] == 0 and r["actual_topup_vnd"] is not None for r in rows)
+
+
+def test_review_insights_have_plain_columns_and_values(ch):
+    cohort, provinces, freshness = (ch.results[name][0] for name in ("Q15", "X5", "X6"))
+    assert cohort and "creator_id" in cohort[0]
+    assert provinces and all(r["province_name"] for r in provinces)
+    assert {r["source"] for r in freshness} == {"play_events", "impressions", "fraud_audits"}
+    assert all(r["p95_delay_hours"] is not None for r in freshness)
 
 
 def test_no_impression_without_creator_in_core(ch):

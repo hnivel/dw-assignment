@@ -5,17 +5,19 @@ import io
 from datetime import timedelta
 
 from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from . import etl, months, world
-from .bootstrap import create_policy
+from . import etl, months
+from .bootstrap import create_policy, simulate as simulate_and_record
 from .db import app_db, rows, run_query, source_mysql, warehouse
-from .exposure import (PlanError, baseline_with_limit, budget_sensitivity, create_plan, planned_impressions, plans,
-                       review, what_if)
-from .payout import RunError, create_runs, goal_seek_floor, goal_seek_fund, pay, rerun
+from .exposure import (PlanError, _inputs as plan_inputs, baseline_with_limit, budget_sensitivity, create_plan,
+                       MILLION, new_creator_count, plans, review, what_if)
+from .modeling import new_share_from_dose, sweep
+from .payout import RunError, create_runs, goal_seek_floor, goal_seek_fund, override_policy, pay, rerun, trial
 from .snapshot import approved_run_id, create_snapshot
-from .solver import CATEGORIES
+from .solver import CATEGORIES, new_share_max
 from .workflow import WorkflowError, change_status
 
 app = FastAPI(title="Creator Resource Allocation DSS")
@@ -75,6 +77,15 @@ def _loaded(month_key: int) -> bool:
                              parameters={"p": _batch_prefix(month_key)}).result_rows[0][0] > 0
 
 
+def _require_open(month_key: int | None = None, snapshot_id: str | None = None) -> None:
+    with app_db() as conn:
+        paid = conn.execute("SELECT 1 FROM payout_run WHERE status = 'PAID' AND month_key = coalesce(%(m)s::int, "
+                            "(SELECT month_key FROM input_snapshot WHERE snapshot_id = %(s)s))",
+                            {"m": month_key, "s": snapshot_id}).fetchone()
+    if paid:
+        raise HTTPException(409, "This month is paid and closed: nothing can be loaded, frozen, calculated or decided for it")
+
+
 @app.get("/api/months")
 def month_list():
     with app_db() as conn:
@@ -106,16 +117,27 @@ def simulate(month_key: int, user: dict = Depends(require_analyst)):
     planned = _planned_months()
     if month_key not in planned:
         raise HTTPException(404, "Month outside the simulated horizon")
+    _require_open(month_key)
     if _simulated(month_key):
         raise HTTPException(409, "This month is already simulated")
     previous = months.previous(month_key)
     if previous in planned and not _loaded(previous):
         raise HTTPException(409, f"Load month {previous} through the ETL first")
-    return world.simulate_month(month_key, planned_impressions(month_key))
+    return simulate_and_record(month_key, user["user_id"])
+
+
+@app.get("/api/world/{month_key}/summary")
+def simulation_summary(month_key: int):
+    with app_db() as conn:
+        row = conn.execute("SELECT summary FROM month_simulation WHERE month_key = %s", (month_key,)).fetchone()
+    if not row:
+        raise HTTPException(404, "This month has not run yet")
+    return row["summary"]
 
 
 @app.post("/api/etl/{month_key}")
 def run_etl(month_key: int, user: dict = Depends(require_analyst)):
+    _require_open(month_key)
     as_of = months.default_tau(month_key)
     return {"as_of": as_of, "counts": etl.run(as_of)}
 
@@ -138,6 +160,7 @@ class SnapshotIn(BaseModel):
 
 @app.post("/api/snapshots")
 def post_snapshot(body: SnapshotIn, user: dict = Depends(require_analyst)):
+    _require_open(body.month_key)
     return create_snapshot(body.month_key, user["user_id"])
 
 
@@ -202,15 +225,42 @@ def get_policies(month: int | None = None):
                             "ORDER BY month_key, policy_id, version", {"m": month}).fetchall()
 
 
-@app.post("/api/policies")
-def post_policy(body: PolicyIn, user: dict = Depends(require_analyst)):
-    if body.cr_low_ratio >= body.cr_high_ratio:
+PAY_FIELDS = {"fund_vnd", "reserve_ratio", "floor_ratio", "min_videos", "category_rules", "rpm_min_vnd",
+              "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio", "topup_tolerance"}
+PLAN_FIELDS = {"fund_vnd", "reserve_ratio", "floor_ratio", "d_min"} | {
+    f"{band}_t{tier}" for band in ("psi", "upper_band", "min_share") for tier in (1, 2, 3)}
+
+
+def _check_policy(policy: PolicyIn) -> None:
+    if policy.cr_low_ratio >= policy.cr_high_ratio:
         raise HTTPException(422, "CR_0 must be below CR_1")
-    for rule in body.category_rules:
+    for rule in policy.category_rules:
         if rule.category not in CATEGORIES or rule.reference not in CATEGORIES or rule.category == rule.reference:
             raise HTTPException(422, f"A priority rule needs two different categories among {', '.join(CATEGORIES)}")
+
+
+@app.post("/api/policies")
+def post_policy(body: PolicyIn, user: dict = Depends(require_analyst)):
+    _require_open(body.month_key)
+    _check_policy(body)
     policy_id, version = create_policy(body.month_key, user["user_id"], **body.model_dump(exclude={"month_key"}))
     return {"policy_id": policy_id, "version": version}
+
+
+def _trial_policy(policy_id: str, version: int, overrides: dict, fields: set[str]) -> dict:
+    """The stored policy with the overrides, validated as a new policy version would be."""
+    if overrides.keys() - fields:
+        raise HTTPException(422, f"Only these fields can be tried here: {', '.join(sorted(fields))}")
+    with app_db() as conn:
+        base = conn.execute("SELECT * FROM policy WHERE policy_id = %s AND version = %s", (policy_id, version)).fetchone()
+    if not base:
+        raise HTTPException(404, "Unknown policy")
+    try:
+        policy = PolicyIn.model_validate({k: base[k] for k in PolicyIn.model_fields} | overrides)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_url=False))
+    _check_policy(policy)
+    return override_policy(base, {k: v for k, v in policy.model_dump().items() if k in overrides})
 
 
 class RunIn(BaseModel):
@@ -221,8 +271,23 @@ class RunIn(BaseModel):
 
 @app.post("/api/runs")
 def post_runs(body: RunIn, user: dict = Depends(require_analyst)):
+    _require_open(snapshot_id=body.snapshot_id)
     try:
         return {"run_ids": create_runs(body.snapshot_id, body.policy_id, body.policy_version, user["user_id"])}
+    except RunError as exc:
+        raise HTTPException(404, str(exc))
+
+
+class PayTrialIn(RunIn):
+    overrides: dict = {}
+
+
+@app.post("/api/trials/pay")
+def post_pay_trial(body: PayTrialIn, user: dict = Depends(require_analyst)):
+    _require_open(snapshot_id=body.snapshot_id)
+    policy = _trial_policy(body.policy_id, body.policy_version, body.overrides, PAY_FIELDS)
+    try:
+        return trial(body.snapshot_id, body.policy_id, body.policy_version, {k: policy[k] for k in body.overrides})
     except RunError as exc:
         raise HTTPException(404, str(exc))
 
@@ -246,7 +311,9 @@ def compare_runs(month_key: int):
     if not run_ids:
         return {"runs": [], "kpis": [], "rpm": [], "income": []}
     ch = warehouse()
-    kpis, rpm = run_query(ch, "Q5", {"run_ids": run_ids})
+    with app_db() as conn:
+        prev_run_id = approved_run_id(conn, months.previous(month_key))
+    kpis, rpm = run_query(ch, "Q5", {"run_ids": run_ids, "prev_run_id": prev_run_id})
     income = run_query(ch, "Q6", {"run_ids": run_ids})[0]
     return {"runs": runs, "kpis": kpis, "rpm": rpm, "income": income}
 
@@ -329,47 +396,76 @@ def decide(object_type: str, object_id: str, action: str, body: DecisionIn, user
     kinds = {"runs": "PAYOUT_RUN", "plans": "EXPOSURE_PLAN"}
     if object_type not in kinds or action not in ("submit", "approve", "reject"):
         raise HTTPException(404, "Unknown action")
+    table, key = ("payout_run", "run_id") if object_type == "runs" else ("exposure_plan", "plan_id")
+    with app_db() as conn:
+        row = conn.execute(f"SELECT month_key FROM {table} WHERE {key} = %s", (object_id,)).fetchone()
+    if row:
+        _require_open(row["month_key"])
     try:
         return change_status(kinds[object_type], object_id, action, user["user_id"], body.comment)
     except WorkflowError as exc:
         raise HTTPException(exc.status_code, str(exc))
 
 
+BONUS_SETTINGS = "Largest engagement bonus and the completion range over which it grows"
 MODELS = [
     {"name": "Pay LP", "slide": 7, "used_in": "Pay",
-     "decisions": ["r_c: rate per 1,000 weighted views of category c", "u_i: top-up of protected creator i"],
-     "objective": "Stage 1: minimise the total top-up U = sum u_i. Stage 2: keep U within (1 + epsilon) U* and "
-                  "minimise delta, the largest relative change of r_c against last month's rate q_c.",
-     "constraints": ["sum_c r_c V_c / 1000 + sum_i u_i + sum_i a_i = B",
-                     "for protected i: sum_c r_c v_ic / 1000 + u_i + a_i >= F_i",
-                     "for each priority rule: r_category >= ratio x r_reference", "r_c >= r_min", "u_i >= 0"],
-     "inputs": ["V_c, v_ic: weighted qualified views (Q3)", "a_i: audit adjustment frozen in the snapshot (Q2)",
-                "F_i = floor_ratio x mean pay of the paid months among the last three (Q2, Q3)", "q_c: last month's approved rates"],
-     "parameters": ["fund_vnd", "reserve_ratio (B = fund x (1 - reserve) + reserve held back last month)", "floor_ratio", "min_videos",
-                    "category_rules (priority rules between categories)", "rpm_min_vnd (r_min)", "bonus_max_ratio", "cr_low_ratio", "cr_high_ratio",
-                    "topup_tolerance (epsilon)"],
-     "outputs": ["dss_run_category_rpm", "dss_run_creator_category", "dss_run_creator_payout", "dss_kpi_result"],
-     "model_management": ["goal-seek the largest floor ratio within a top-up limit", "goal-seek the smallest budget that limits the largest rate cut"]},
+     "decisions": ["Rate paid per 1,000 weighted views in each category (r_c)",
+                   "Top-up of each protected creator (u_i)"],
+     "objective": "First, keep the total top-up as small as possible. Then, letting the top-up grow by at most the "
+                  "tolerance ε, keep the largest change of any category rate against last month's rate as small as "
+                  "possible.",
+     "constraints": ["Budget: pay for views in all categories, plus top-ups and audit adjustments, equals the budget B "
+                     "(Σ_c r_c V_c / 1,000 + Σ_i u_i + Σ_i a_i = B)",
+                     "Floor: each protected creator receives at least the floor F_i "
+                     "(Σ_c r_c v_ic / 1,000 + u_i + a_i ≥ F_i)",
+                     "Priority: a prioritised category is paid at least the stated multiple of its reference "
+                     "category's rate (r_category ≥ ratio × r_reference)",
+                     "No rate falls below the lowest rate r_min, and no top-up is negative"],
+     "inputs": ["Weighted qualified views per category and per creator (V_c, v_ic)",
+                "Audit adjustment of each creator, frozen with the month (a_i)",
+                "Floor of each protected creator: floor ratio × average pay of the paid months among the last three (F_i)",
+                "Last month's approved rates (q_c)"],
+     "parameters": ["Monthly fund and reserve: B = fund × (1 − reserve) + reserve held back last month", "Floor ratio",
+                    "Videos per month to count as active", "Category priorities", "Lowest rate per 1,000 views (r_min)",
+                    BONUS_SETTINGS, "Top-up tolerance (ε)"],
+     "outputs": ["Rate per category", "Payout per creator: views, top-up and audit adjustment", "KPIs of the run"],
+     "model_management": ["Highest floor ratio whose total top-up stays within a limit",
+                          "Smallest budget that keeps every rate cut within a limit"]},
     {"name": "B1 keep rates", "slide": 8, "used_in": "Pay", "decisions": [],
-     "objective": "Baseline: pay every category at last month's rate q_c; pay_i = merit + a_i; the total floats.",
-     "constraints": [], "inputs": ["V_c, v_ic", "a_i", "q_c"], "parameters": ["bonus_max_ratio", "cr_low_ratio",
-                                                                            "cr_high_ratio"],
-     "outputs": ["dss_run_creator_payout", "dss_kpi_result"]},
+     "objective": "Baseline: pay every category at last month's rate. Each creator receives their views at that rate "
+                  "plus the audit adjustment, and the total is whatever results.",
+     "constraints": [],
+     "inputs": ["Weighted qualified views (V_c, v_ic)", "Audit adjustments (a_i)", "Last month's approved rates (q_c)"],
+     "parameters": [BONUS_SETTINGS],
+     "outputs": ["Payout per creator", "KPIs of the run"]},
     {"name": "B2 uniform scaling", "slide": 8, "used_in": "Pay", "decisions": [],
-     "objective": "Baseline: scale every q_c by (B - sum a_i) / sum_c q_c V_c / 1000 so the total equals B; "
-                  "no top-ups.",
-     "constraints": [], "inputs": ["V_c, v_ic", "a_i", "q_c"], "parameters": ["fund_vnd", "reserve_ratio"],
-     "outputs": ["dss_run_creator_payout", "dss_kpi_result"]},
+     "objective": "Baseline: scale all of last month's rates by the same factor so that the total, with the audit "
+                  "adjustments, equals the budget B. No creator receives a top-up.",
+     "constraints": [],
+     "inputs": ["Weighted qualified views (V_c, v_ic)", "Audit adjustments (a_i)", "Last month's approved rates (q_c)"],
+     "parameters": ["Monthly fund and reserve"],
+     "outputs": ["Payout per creator", "KPIs of the run"]},
     {"name": "Plan LP", "slide": 9, "used_in": "Plan",
-     "decisions": ["x_s: impressions (millions) planned for segment s in NEW, T1, T2, T3"],
-     "objective": "Maximise watch time sum_s w_s x_s.",
-     "constraints": ["sum_s x_s = T", "sum_s p_s x_s <= B", "x_NEW >= s_new T",
-                     "max(psi_s L_s, min_share_s T) <= x_s <= upper_band_s L_s for s in T1, T2, T3"],
-     "inputs": ["L_s, w_s, p_s of the base month (Q12, Q13)", "T: capacity forecast of the plan month (Q13)",
-                "protected creators' merit and pay for the forecast top-up"],
-     "parameters": ["psi_t1..t3", "upper_band_t1..t3", "min_share_t1..t3", "d_min (s_new = d_min x N_NEW / T)", "fund_vnd", "reserve_ratio", "floor_ratio"],
-     "outputs": ["exposure_plan", "dss_exposure_plan_segment"],
-     "model_management": ["what-if sweep over s_new and psi", "budget sensitivity (fund -> watch time)"]},
+     "decisions": ["Impressions planned for each creator group: new creators and tiers 1 to 3 (x_s, in millions)"],
+     "objective": "Maximise the expected watch time: the watch time per impression of each group times its planned "
+                  "impressions (Σ_s w_s x_s).",
+     "constraints": ["Capacity: the planned impressions add up to the forecast capacity T (Σ_s x_s = T)",
+                     "Budget: the planned pay stays within the budget B. Each group is priced at its pay per "
+                     "impression of the base month scaled by Σ L / T, because the Pay step spreads the same budget "
+                     "over more or fewer impressions when the capacity changes (Σ_s p_s x_s × Σ L / T ≤ B)",
+                     "New creators receive at least their minimum share of the capacity (x_NEW ≥ s_new × T)",
+                     "Each tier keeps at least its lower band of last month's impressions and its minimum share of "
+                     "the capacity, and receives at most its upper band (max(ψ_s L_s, σ_s T) ≤ x_s ≤ u_s L_s)"],
+     "inputs": ["Impressions, watch time per impression and pay per impression of each group in the base month "
+                "(L_s, w_s, p_s)", "Forecast capacity of the plan month (T)",
+                "Pay of the protected creators, for the forecast top-up"],
+     "parameters": ["Lower band per tier (ψ)", "Upper band per tier (u)", "Minimum share per tier (σ)",
+                    "Impressions per new creator (d_min); the new-creator share is s_new = d_min × N_NEW / T",
+                    "Monthly fund, reserve and floor ratio"],
+     "outputs": ["Planned impressions per group", "Forecast watch time, pay and top-up per group"],
+     "model_management": ["What-if over the new-creator share and the lower band",
+                          "Budget sensitivity: watch time reached at each fund level"]},
 ]
 
 
@@ -398,7 +494,23 @@ class PlanIn(BaseModel):
 
 @app.post("/api/exposure/plans")
 def post_plan(body: PlanIn, user: dict = Depends(require_analyst)):
+    _require_open(body.month_key)
     return _plan_error(create_plan, body.month_key, body.policy_id, body.policy_version, user["user_id"])
+
+
+class PlanTrialIn(PlanIn):
+    overrides: dict = {}
+
+
+@app.post("/api/trials/plan")
+def post_plan_trial(body: PlanTrialIn, user: dict = Depends(require_analyst)):
+    _require_open(body.month_key)
+    policy = _trial_policy(body.policy_id, body.policy_version, body.overrides, PLAN_FIELDS)
+    inputs = _plan_error(plan_inputs, body.month_key, policy)[0]
+    s_new = new_share_from_dose(float(policy["d_min"]), new_creator_count(body.month_key), inputs.total)
+    return sweep(inputs, [s_new], [None])[0] | {
+        "s_new_max": new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share),
+        "budget_vnd": inputs.budget * MILLION}
 
 
 @app.get("/api/exposure/{month_key}/plans")

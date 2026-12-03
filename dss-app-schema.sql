@@ -126,3 +126,10 @@ CREATE TABLE decision_log (
     changed_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX decision_log_object ON decision_log (object_type, object_id);
+
+CREATE TABLE month_simulation (                       -- what the recommender served in a simulated month
+    month_key   INT PRIMARY KEY,                      -- yyyymm
+    summary     JSONB NOT NULL,                       -- organic and served impressions and views per segment
+    created_by  TEXT NOT NULL REFERENCES app_user,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -31,7 +31,7 @@ def _row(inputs: PlanInputs, s_new: float, psi: dict[str, float]) -> dict:
     if feasible:
         change = {s: solution.impressions[s] / inputs.last[s] - 1
                   for s in inputs.last if inputs.last[s] > 0}
-        topup = forecast_topup(solution.impressions, inputs.last, inputs.protected)
+        topup = forecast_topup(solution.impressions, inputs.last, inputs.protected, inputs.total)
     return {
         "s_new": s_new,
         "feasible": feasible,
@@ -124,3 +124,23 @@ def seek_budget_for_rate_cut(inputs: PayInputs, max_cut: float) -> dict | None:
         middle = (low + high) / 2
         low, high = (low, middle) if holds(middle) else (middle, high)
     return _summary(inputs, _pay(inputs, high, inputs.floor_ratio)) | {"budget_vnd": high}
+
+
+def pay_kpis(pay: dict[str, int], floors: dict[str, float], topups: dict[str, float], rates: dict[str, float],
+             rates_prev: dict[str, float], budget: float, category_rules: list[dict]) -> dict:
+    """The KPIs of Q4 for one pay solution; floors are compared at the VND, as stored in dss_run_creator_payout."""
+    total, total_topup = sum(pay.values()), sum(topups.values())
+    return {
+        "budget_accuracy": total / budget,
+        "merit_share": 1 - total_topup / total,
+        "floor_violations": sum(1 for i, floor in floors.items() if pay.get(i, 0) < round(floor)),
+        "protected_creators": len(floors),
+        "creators_paid": sum(1 for p in pay.values() if p > 0),
+        "category_rules_broken": sum(1 for r in category_rules if r["category"] in rates and r["reference"] in rates
+                                     and rates[r["category"]] < float(r["ratio"]) * rates[r["reference"]] - 0.01),
+        "max_rpm_change": max((abs(rates[c] / q - 1) for c, q in rates_prev.items() if q > 0 and c in rates), default=0.0),
+        "max_rate_cut": max_rate_cut(rates, rates_prev),
+        "max_rate_rise": max([0.0] + [rates[c] / q - 1 for c, q in rates_prev.items() if q > 0 and c in rates]),
+        "total_topup_vnd": total_topup,
+        "creators_topped_up": sum(1 for u in topups.values() if u > 0),
+    }

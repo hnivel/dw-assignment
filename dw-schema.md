@@ -1,8 +1,8 @@
 # Data Warehouse Schema: Creator Resource Allocation DSS
 
-**Version:** 1.3 (changelog at the end)
+**Version:** 1.4 (changelog at the end)
 
-The runnable DDL is in [dw-schema-ddl.sql](dw-schema-ddl.sql) (warehouse: 43 tables and 18 views) and [dss-app-schema.sql](dss-app-schema.sql) (application database: 6 tables). The DDL of the six simulated source databases is in [sources/](sources/), one file per database. The ETL that moves data between the layers is written in SQL in [be/app/etl_sql/](be/app/etl_sql/) and orchestrated by [be/app/etl.py](be/app/etl.py). This document explains the design; the companion documents [docs/data-management.md](docs/data-management.md) and [docs/architecture.md](docs/architecture.md) place it in the context of the whole system.
+The runnable DDL is in [dw-schema-ddl.sql](dw-schema-ddl.sql) (warehouse: 43 tables and 18 views) and [dss-app-schema.sql](dss-app-schema.sql) (application database: 8 tables). The DDL of the six simulated source databases is in [sources/](sources/), one file per database. The ETL that moves data between the layers is written in SQL in [be/app/etl_sql/](be/app/etl_sql/) and orchestrated by [be/app/etl.py](be/app/etl.py). This document explains the design; the companion documents [docs/data-management.md](docs/data-management.md) and [docs/architecture.md](docs/architecture.md) place it in the context of the whole system.
 
 ---
 
@@ -541,8 +541,9 @@ SELECT 'PAYOUT_RUN', run_id, month_key, kv.1, 'ALL', 'ALL', kv.2, kv.3, now64(3)
 FROM
 (
     SELECT s.run_id AS run_id, s.month_key AS month_key, s.total_payout, s.total_topup,
-           s.floor_violations, s.protected_creators, s.creators_paid,
-           {distributable_vnd:Float64} AS distributable, c.category_rules_broken, c.max_rpm_change
+           s.floor_violations, s.protected_creators, s.creators_paid, s.creators_topped_up,
+           {distributable_vnd:Float64} AS distributable, c.category_rules_broken, c.max_rpm_change,
+           c.max_rate_cut, c.max_rate_rise
     FROM
     (
         SELECT run_id, any(month_key) AS month_key,
@@ -550,7 +551,8 @@ FROM
                toFloat64(sum(topup_vnd_exact))                                           AS total_topup,
                countIf(is_protected AND payout_gross_vnd < ifNull(floor_vnd, 0))         AS floor_violations,
                countIf(is_protected)                                                     AS protected_creators,
-               countIf(payout_gross_vnd > 0)                                             AS creators_paid
+               countIf(payout_gross_vnd > 0)                                             AS creators_paid,
+               countIf(topup_vnd_exact > 0)                                              AS creators_topped_up
         FROM dss_run_creator_payout
         WHERE run_id = {run_id:String}
         GROUP BY run_id
@@ -563,7 +565,9 @@ FROM
                           AND rates[cat] < k * rates[ref] - 0.01,
                           {rule_category:Array(String)}, {rule_reference:Array(String)}, {rule_ratio:Array(Float64)})
                                                                                          AS category_rules_broken,
-               maxIf(abs(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1), rpm_prev_vnd > 0) AS max_rpm_change
+               maxIf(abs(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1), rpm_prev_vnd > 0) AS max_rpm_change,
+               maxIf(greatest(1 - toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd), 0), rpm_prev_vnd > 0) AS max_rate_cut,
+               maxIf(greatest(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1, 0), rpm_prev_vnd > 0) AS max_rate_rise
         FROM dss_run_category_rpm
         WHERE run_id = {run_id:String}
         GROUP BY run_id
@@ -576,11 +580,15 @@ ARRAY JOIN [
     ('protected_creators', toFloat64(protected_creators),       'count'),
     ('creators_paid',      toFloat64(creators_paid),            'count'),
     ('category_rules_broken', toFloat64(category_rules_broken), 'count'),
-    ('max_rpm_change',     max_rpm_change,                      'ratio')
+    ('max_rpm_change',     max_rpm_change,                      'ratio'),
+    ('max_rate_cut',       max_rate_cut,                        'ratio'),
+    ('max_rate_rise',      max_rate_rise,                       'ratio'),
+    ('total_topup_vnd',    total_topup,                         'vnd'),
+    ('creators_topped_up', toFloat64(creators_topped_up),       'count')
 ] AS kv;
 ```
 
-**Q5. Compare runs of a month** (KPI table, then RPM table). The application passes the run ids of the month and adds each run's scenario name.
+**Q5. Compare runs of a month** (KPI table, then RPM table). The application passes the run ids of the month and adds each run's scenario name. The RPM table also carries the weighted views $V_c$ of each run and of last month's approved run (`prev_run_id`, 0 without one), so a rate change can be read against the change in views.
 
 ```sql
 SELECT kpi_name, object_id AS run_id, value
@@ -588,10 +596,17 @@ FROM dss_kpi_result
 WHERE object_type = 'PAYOUT_RUN' AND object_id IN {run_ids:Array(String)} AND dimension_name = 'ALL'
 ORDER BY kpi_name, run_id;
 
-SELECT category_code, run_id, rpm_prev_vnd, rpm_vnd,
-       round(toFloat64(rpm_vnd) / toFloat64(rpm_prev_vnd) - 1, 4) AS rpm_change
-FROM dss_run_category_rpm
-WHERE run_id IN {run_ids:Array(String)}
+SELECT r.category_code AS category_code, r.run_id AS run_id, r.rpm_prev_vnd AS rpm_prev_vnd, r.rpm_vnd AS rpm_vnd,
+       round(toFloat64(r.rpm_vnd) / toFloat64(r.rpm_prev_vnd) - 1, 4) AS rpm_change,
+       r.weighted_qviews_k AS weighted_qviews_k, p.weighted_qviews_k AS weighted_qviews_prev_k
+FROM dss_run_category_rpm AS r
+LEFT JOIN
+(
+    SELECT category_code, weighted_qviews_k
+    FROM dss_run_category_rpm
+    WHERE run_id = {prev_run_id:String}
+) AS p ON p.category_code = r.category_code
+WHERE r.run_id IN {run_ids:Array(String)}
 ORDER BY category_code, run_id;
 ```
 
@@ -609,20 +624,23 @@ GROUP BY GROUPING SETS ((p.run_id, p.tier_at_start), (p.run_id, p.dominant_categ
 ORDER BY p.run_id, p.tier_at_start, p.dominant_category_code;
 ```
 
-**Q7. Explain one creator's payout.**
+**Q7. Explain one creator's payout.** The floor $F_i$ of a protected creator is shown with its base, the mean pay of the paid months among the last three (`payout_avg3_vnd`).
 
 ```sql
 SELECT c.category_code AS category_code,
-       m.gross_qviews, m.invalid_qviews, m.held_qviews, m.blocked_qviews, m.released_qviews,
-       m.net_qviews_k, m.completion_ratio,
+       m.gross_qviews AS gross_qviews, m.invalid_qviews, m.held_qviews, m.blocked_qviews, m.released_qviews,
+       m.net_qviews_k AS net_qviews_k, m.completion_ratio,
        c.engagement_bonus_ratio AS engagement_bonus_ratio, c.weighted_qviews_k AS weighted_qviews_k, rpm.rpm_vnd, c.merit_vnd_exact AS merit_vnd_exact,
        p.topup_vnd_exact, p.topup_reason, p.audit_adjustment_vnd,
-       p.payout_gross_vnd, p.payout_net_vnd, p.payout_prev_vnd
+       p.payout_gross_vnd, p.payout_net_vnd, p.payout_prev_vnd AS payout_prev_vnd,
+       p.is_protected, p.floor_vnd, cm.payout_avg3_vnd AS payout_avg3_vnd
 FROM dss_run_creator_category AS c
 INNER JOIN dss_run_category_rpm AS rpm ON rpm.run_id = c.run_id AND rpm.category_code = c.category_code
 INNER JOIN dss_run_creator_payout AS p ON p.run_id = c.run_id AND p.creator_id = c.creator_id
 LEFT JOIN mart_creator_category_month AS m FINAL
     ON m.snapshot_id = {snapshot_id:String} AND m.creator_id = c.creator_id AND m.category_code = c.category_code
+LEFT JOIN mart_creator_month AS cm FINAL
+    ON cm.snapshot_id = {snapshot_id:String} AND cm.creator_id = c.creator_id
 WHERE c.run_id = {run_id:String} AND c.creator_id = {creator_id:String};
 ```
 
@@ -773,7 +791,7 @@ LEFT JOIN videos_last_month AS v ON v.creator_id = s.creator_id;
 
 ```sql
 SELECT p.creator_id, c.handle, c.payout_method,
-       p.payout_gross_vnd, round(p.topup_vnd_exact) AS topup_vnd, p.audit_adjustment_vnd, p.payout_net_vnd
+       p.payout_gross_vnd, toInt64(round(p.topup_vnd_exact)) AS topup_vnd, p.audit_adjustment_vnd, p.payout_net_vnd
 FROM dss_run_creator_payout AS p
 INNER JOIN dim_creator AS c FINAL ON c.creator_id = p.creator_id
 WHERE p.run_id = {run_id:String} AND p.payout_net_vnd > 0 AND c.is_current
@@ -841,7 +859,7 @@ WHERE plan_id IN {plan_ids:Array(String)}
 ORDER BY plan_id, segment_code;
 ```
 
-**Q14. Exposure plan vs actual.** Segments are those at month start, as in Q12; delivered traffic is the month's impressions per segment in millions, so plan and actual use the same segment definition. The application passes the approved plan and payout run of the month.
+**Q14. Exposure plan vs actual.** Segments are those at month start, as in Q12; delivered traffic is the month's impressions per segment in millions, so plan and actual use the same segment definition. The forecast top-up of each segment is compared with the top-up of the approved run. The application passes the approved plan and payout run of the month.
 
 ```sql
 WITH
@@ -861,7 +879,8 @@ delivered AS (
     GROUP BY g.segment_code
 ),
 actual_pay AS (
-    SELECT g.segment_code AS segment_code, toFloat64(sum(p.merit_vnd_exact)) AS actual_pay_vnd
+    SELECT g.segment_code AS segment_code, toFloat64(sum(p.merit_vnd_exact)) AS actual_pay_vnd,
+           toFloat64(sum(p.topup_vnd_exact)) AS actual_topup_vnd
     FROM dss_run_creator_payout AS p
     INNER JOIN segment AS g ON g.creator_id = p.creator_id
     WHERE p.run_id = {run_id:String}
@@ -873,7 +892,9 @@ SELECT s.segment_code AS segment_code,
        d.delivered_m / planned_m - 1                                        AS delivery_gap,
        toFloat64(s.forecast_pay_vnd)                                        AS forecast_pay_vnd,
        a.actual_pay_vnd,
-       a.actual_pay_vnd / forecast_pay_vnd - 1                              AS forecast_error
+       a.actual_pay_vnd / forecast_pay_vnd - 1                              AS forecast_error,
+       toFloat64(s.forecast_topup_vnd)                                      AS forecast_topup_vnd,
+       a.actual_topup_vnd
 FROM dss_exposure_plan_segment AS s
 LEFT JOIN delivered  AS d ON d.segment_code = s.segment_code
 LEFT JOIN actual_pay AS a ON a.segment_code = s.segment_code
@@ -910,7 +931,7 @@ income AS (
     FROM dss_run_creator_payout
     WHERE run_id IN {run_ids:Array(String)}
 )
-SELECT c.creator_id, c.cohort_joined_date,
+SELECT c.creator_id AS creator_id, c.cohort_joined_date,
        sum(t.impressions)                                                          AS impressions_90d,
        sum(v.videos)                                                               AS videos_90d,
        sum(i.payout_gross_vnd)                                                     AS income_90d,
@@ -998,32 +1019,34 @@ LIMIT 20;
 **X5. Payout by province** (regional view, using creator attributes not needed by the models).
 
 ```sql
-SELECT c.province_code,
+SELECT c.province_name AS province_name,
        count()                                          AS creators,
        sum(p.payout_gross_vnd)                          AS total_payout_vnd,
        quantileExact(0.5)(toFloat64(p.payout_gross_vnd)) AS median_payout_vnd
 FROM dss_run_creator_payout AS p
 INNER JOIN dim_creator AS c FINAL ON c.creator_id = p.creator_id
 WHERE p.run_id = {run_id:String} AND c.is_current
-GROUP BY c.province_code
+GROUP BY c.province_name
 ORDER BY total_payout_vnd DESC;
 ```
 
-**X6. Data freshness: delay between an event and its arrival in the warehouse, per source.**
+**X6. Data freshness: delay between an event and its arrival in the warehouse, per source.** For the events of the selected month, arrival is the cut-off (`as_of`) of the ETL batch that loaded the row, so replayed months show the delay of the simulated batches; for fraud audits it is the time the audit was recorded.
 
 ```sql
 SELECT 'play_events' AS source,
-       quantileExact(0.95)(dateDiff('minute', event_at, _ingested_at) / 60) AS p95_delay_hours
-FROM fact_play_event FINAL
-WHERE event_date >= today() - 7
+       quantileExact(0.95)(dateDiff('minute', f.event_at, b.as_of) / 60) AS p95_delay_hours
+FROM fact_play_event AS f FINAL
+INNER JOIN (SELECT DISTINCT batch_id, as_of FROM etl_batch_count) AS b ON b.batch_id = f._batch_id
+WHERE f.event_date BETWEEN {month_start:Date} AND {month_end:Date}
 UNION ALL
-SELECT 'impressions', quantileExact(0.95)(dateDiff('minute', served_at, _ingested_at) / 60)
-FROM fact_impression_event FINAL
-WHERE event_date >= today() - 7
+SELECT 'impressions', quantileExact(0.95)(dateDiff('minute', f.served_at, b.as_of) / 60)
+FROM fact_impression_event AS f FINAL
+INNER JOIN (SELECT DISTINCT batch_id, as_of FROM etl_batch_count) AS b ON b.batch_id = f._batch_id
+WHERE f.event_date BETWEEN {month_start:Date} AND {month_end:Date}
 UNION ALL
 SELECT 'fraud_audits', quantileExact(0.95)(dateDiff('minute', toDateTime(traffic_date), recorded_at) / 60)
 FROM fact_fraud_audit_version
-WHERE traffic_date >= today() - 30;
+WHERE traffic_date BETWEEN {month_start:Date} AND {month_end:Date};
 ```
 
 ---
@@ -1032,18 +1055,20 @@ WHERE traffic_date >= today() - 30;
 
 ![Entity-relationship diagram of the application database](docs/diagrams/app-er.png)
 
-*Figure 4. The six tables of the application database (PostgreSQL) and their references.*
+*Figure 4. The eight tables of the application database (PostgreSQL) and their references.*
 
 Records that people create, change and approve live in a relational database (PostgreSQL, database `dss`), not in the warehouse. They are few rows, change status often, and need transactions, foreign keys and unique constraints that a column store cannot enforce, in particular "one approved payout run per month" even when two people approve at the same instant. Results with one row per creator stay in the warehouse, where the queries of §5 join them with the facts; the application passes the identifiers of approved runs and plans, and the policy values, to those queries as parameters. The DDL is [dss-app-schema.sql](dss-app-schema.sql).
 
 | Table | One row per | Main columns | Notes |
 | --- | --- | --- | --- |
 | `app_user` | user | `user_id`, `display_name`, `role` | Roles `ANALYST`, `APPROVER`, `FINANCE` (slide 14). The demo users are `analyst` (Lan), `approver` (Minh) and `finance` (Hoa). |
-| `input_snapshot` | frozen month of inputs | `snapshot_id` (`SNAP-yyyymm-nn`), `month_key`, `audit_as_of` (τ), `dq_passed`, `dq_report` (JSON copy of the six gate results), `created_by`, `created_at` | A snapshot names the mart rows built by Q1 and Q2 for the month, as known at τ. `dq_passed` is false when any check is FAIL. |
+| `dq_rule_set` | version of the gate's business limits | `version`, `unmapped_max_share`, `reserve_max_ratio`, `fund_change_max_ratio`, `pending_max_share`, `created_by`, `created_at` | Limits of checks 3, 4 and 5 (Q9). A version is never updated; the Approver or Finance saves the next one, and each snapshot records the version it used. |
+| `input_snapshot` | frozen month of inputs | `snapshot_id` (`SNAP-yyyymm-nn`), `month_key`, `audit_as_of` (τ), `dq_passed`, `dq_report` (JSON copy of the six gate results, in the order of checks 1 to 6), `dq_rule_version`, `created_by`, `created_at` | A snapshot names the mart rows built by Q1 and Q2 for the month, as known at τ. `dq_passed` is false when any check is FAIL. |
 | `policy` | policy version | `policy_id` (`POL-yyyymm`), `version`, `month_key`, `name`; Pay settings `fund_vnd`, `reserve_ratio` (ρ), `distributable_vnd` (B, generated as `round(fund × (1 − ρ))`), `floor_ratio`, `min_videos` (n_min), `edu_multiplier` (μ), `rpm_min_vnd` (r_min), `bonus_max_ratio` (β_max), `cr_low_ratio` (CR_0), `cr_high_ratio` (CR_1), `topup_tolerance` (ε); Plan settings `psi_t1`..`psi_t3` (ψ_s), `upper_band_t1`..`upper_band_t3` (u_s), `min_share_t1`..`min_share_t3` (σ_s), `d_min` (impressions per NEW creator); `created_by`, `created_at` | One versioned policy holds both the Pay and the Plan settings (slide 27). A version is never updated: saving a change inserts the next version. Check constraints keep every ratio in [0, 1] and require CR_0 < CR_1. |
 | `payout_run` | payout calculation | `run_id` (`RUN-yyyymm-nnn`), `snapshot_id`, `month_key`, `policy_id`, `policy_version`, `scenario` (`DSS_LP`, `B2_UNIFORM`, `B1_KEEP_RPM`), `solver_status` (`OPTIMAL`, `INFEASIBLE`, `NOT_APPLICABLE` for the baselines), `stage1_topup_vnd` (U*), `stage2_max_rpm_change` (δ), `adjustment_total_vnd`, `budget_vnd` (B_t = fund × (1 − ρ) + last month's reserve), `reserve_in_vnd` (Σ a_i), `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at`, `paid_by`, `paid_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`, `PAID`. Every calculation is a new row with a new identifier; results are never written again under an old identifier. |
 | `exposure_plan` | plan calculation | `plan_id` (`EXP-yyyymm-nn`), `month_key`, `baseline_month_key`, `policy_id`, `policy_version`, `s_new` (derived d_min × N_NEW / T), `new_creators` (N_NEW), `total_impressions_m` (T), `s_new_max`, `distributable_vnd` (B_t, including the reserve carried in), `reserve_in_vnd`, `solver_status` (`OPTIMAL`, `INFEASIBLE`), `watch_time_s`, `forecast_topup_vnd`, `solve_time_ms`, `status`, `created_by`, `decided_by`, `decided_at` | Statuses `DRAFT`, `SUBMITTED`, `APPROVED`, `REJECTED`. The segment rows of the plan are in the warehouse table `dss_exposure_plan_segment`. |
-| `decision_log` | status change | `log_id`, `object_type` (`PAYOUT_RUN`, `EXPOSURE_PLAN`), `object_id`, `from_status`, `to_status`, `user_id`, `comment`, `changed_at` | Every submission, approval, rejection and payment is appended; nothing is updated or deleted. |
+| `decision_log` | status change | `log_id`, `object_type` (`PAYOUT_RUN`, `EXPOSURE_PLAN`), `object_id`, `from_status`, `to_status`, `user_id`, `comment`, `changed_at` | Every submission, approval, rejection and payment is appended; nothing is updated or deleted. The user interface requires a comment, the reason, for a rejection. |
+| `month_simulation` | simulated month | `month_key`, `summary` (JSON: active and joined creators, organic and served impressions and views per segment, multipliers, qualified views), `created_by`, `created_at` | Written when the month is run in the simulated world, so that the Recommender page can show what the month delivered after the run. Not used by the models. |
 
 Rules enforced by the database itself, independently of the application code:
 
@@ -1089,3 +1114,4 @@ Taken from the DDL in [sources/](sources/).
 | 1.1 | 2026-11-01 | **Fixes:** (a) events of a video not yet known stay in `stg_rejected` (`NO_CREATOR`) and are retried, instead of loading with an empty creator and being counted twice later; check `DQ_NO_CREATOR`. (b) `dss_settlement_ledger` stores `gross_qviews` at payment time and Q8 uses it, so later view corrections no longer change the audit adjustment. (c) Removed `segment_code` from `dss_run_creator_payout` (nothing filled it); Q14 computes segments with the approved plan's tenure threshold. (d) Q14 counts delivered traffic from `fact_impression_event` with the DSS segments. (e) Personal data (display name, gender, birth year) moved to `dim_creator_pii` with restricted access. (f) A recomputed month replaces the whole month partition; `fact_finance_payout_month` is partitioned by month. (g) X1, X4, X6 read event tables with `FINAL` (no duplicate counting). (h) Q1 and Q2 set `join_use_nulls = 0` so pending-audit detection does not depend on server settings. (i) Removed `audit_adjustment_vnd` from `mart_creator_month` (it was written as 0 and patched later); the adjustment comes from Q8 when the run is built. (j) Each solver run gets a new `run_id`; check `DQ_RUN_DUPLICATE`. (k) Audit revisions recorded at the same time are ordered by `revision`. 41 tables |
 | 1.2 | 2026-11-02 | **Two databases.** Application records moved out of the warehouse into a relational database (§6): `dss_input_snapshot`, `dss_payout_policy`, `dss_exposure_plan`, `dss_payout_run` and `dss_decision_status_event` are replaced by `input_snapshot`, `payout_policy`, `exposure_plan`, `payout_run` (with a `status` column) and `decision_log` in `dss-app-schema.sql`. "One approved run per month" is now a unique index instead of a data-quality check (`DQ_ONE_APPROVAL` removed). Queries take the ids of approved runs and plans, and policy values, as parameters (Q2, Q3, Q4, Q5, Q6, Q7, Q12, Q13, Q14, Q15); Q11 only exports. Q14 counts delivered traffic from `fact_creator_category_daily` (same numbers, no event scan). Example queries removed from `dw-schema-ddl.sql` (they are in §5). Warehouse: 36 tables; application database: 6 tables |
 | 1.3 | 2026-11-09 | **Alignment with the slide deck: real sources, real ETL, surrogate keys.** (a) **Sources.** The six sources are real databases (three PostgreSQL, three MySQL) created from `sources/<database>.sql`. S1 `video_catalog` gains `updated_ts`; S1 `play_events` gains `creator_id` and keeps seconds (`watch_sec`, `video_len_sec`); S1 `video_daily_stats` keeps `watch_sec_total`; S2 gains `impression_daily` (full daily rollup), `capacity_forecast` uses `forecastImpr` and `createdAt`; S5 `fund_budget` gains `updated_at`. Dropped as unused: S2 `quota_applied_daily`, S3 `AccountActions` and `AuditCapacity`. (b) **Acquisition** through ClickHouse PostgreSQL and MySQL database engines (`src_<database>`), as of a cut-off, with a 60-day look-back and an anti-join for large tables and a full copy skipped when unchanged for small tables (§1.3). (c) **raw layer** complete: 15 `raw_*` tables (13 new). **stg layer** as 15 views plus `stg_crm_creator_state`, `stg_crm_creator_change` and `stg_row_status`; `stg_rejected` gains `raw_row`, `resolved` and `_version`, with rules `NO_CREATOR`, `BAD_DATE`, `BAD_CODE`, `BAD_AMOUNT` and automatic retry (§2.4). New bookkeeping table `etl_batch_count`. (d) **Star schema with surrogate keys:** `dim_creator` is keyed by `creator_key`, stores `segment` per version (NEW for 90 days, fixed threshold) and receives a graduation version on day 90; every creator fact (`fact_video_daily`, `fact_creator_category_daily`, `fact_play_event`, `fact_impression_event`, `fact_fraud_audit_version`, `fact_finance_payout_month`) stores `creator_key`, resolved by an `ASOF` join; core uses `category_id`, marts and dss keep `category_code` (same values). `fact_creator_category_daily` gains `clicks` and `comments`. (e) **Dropped tables:** `dim_viewer`, `dim_surface`, `dim_segment`, `dim_audit_status`, `fact_account_action`, `fact_exposure_delivered_daily`, `fact_audit_capacity_month`. (f) **Marts:** `mart_creator_month` gains `creator_valid_from` and `segment_at_start`, and again stores `audit_adjustment_vnd`, now computed by Q2 as known at τ and frozen in the snapshot, so a rerun uses exactly the same inputs; `mart_segment_month` exposes L_s, w_s and p_s in slide units. (g) **Pay model:** the audit adjustment a_i is inside the budget and the floor (`payout_gross_vnd` = merit + top-up + a_i, summing to B). (h) **Plan model:** `dss_exposure_plan_segment` stores L_s, w_s, p_s, x_s, band flags, forecast watch time, forecast pay, forecast top-up and the top-up risk flag; T comes from the capacity forecast (`fact_capacity_forecast_month`). (i) **Quality gate** reduced to the six checks of slide 25: `DQ_NO_CREATOR` (WARN), `DQ_LAYERS` (replaces `DQ_VIEW_IDENTITY` and adds raw = core + rejected), `DQ_UNMAPPED`, `DQ_BUDGET` (new), `DQ_PENDING` (WARN), `DQ_RUN_DUPLICATE`; `DQ_UNMATCHED_ID` folded into `DQ_NO_CREATOR`. (j) **Queries** Q1 to Q15 and X1 to X6 reach creator, tier, segment, month and category through the star joins (`creator_key`, `dim_date`, `dim_category`). (k) **Application database:** `payout_policy` replaced by `policy` holding both Pay and Plan settings (`psi`, `s_new`); roles `ANALYST`, `APPROVER`, `FINANCE`; payout status `PAID` with `paid_by` and `paid_at`; `payout_run.adjustment_total_vnd`; `exposure_plan` references its policy version and stores `total_impressions_m` (T), `watch_time_s` and `forecast_topup_vnd`, while `tenure_threshold_days`, `lambda_max`, `total_impressions_k` and `objective_watch_hours` are removed (threshold fixed at 90 days, upper band fixed at 1.2). Warehouse: 43 tables and 18 views; application database: 6 tables |
+| 1.4 | 2026-12-03 | **Application database:** new table `month_simulation` with the stored summary of each simulated month, and `dq_rule_set` listed in §6; `input_snapshot.dq_report` lists the checks in the order 1 to 6. Application database: 8 tables. **Queries:** Q4 adds the KPIs `max_rate_cut`, `max_rate_rise`, `total_topup_vnd` and `creators_topped_up` (11 KPIs); Q5 returns the weighted views per category of each run and of last month's approved run (parameter `prev_run_id`); Q7 returns `is_protected`, `floor_vnd` and `payout_avg3_vnd`; Q11 rounds `topup_vnd` to whole VND; Q14 adds `forecast_topup_vnd` and `actual_topup_vnd`; Q15 names its first column `creator_id`; X5 groups by province name; X6 measures the delay for the events of the selected month against the cut-off of the loading batch |

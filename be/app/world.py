@@ -476,7 +476,7 @@ def simulate_month(month_key: int, plan: dict[str, float] | None = None, prefix:
     """Write everything that happens in the month into the sources; `plan` maps segment -> planned impressions.
 
     Returns {"rows": {table: n}, "creators", "organic_impressions", "impressions", "organic_views", "views",
-    "multipliers" (per segment), "qualified_views"}.
+    "multipliers" (per segment), "qualified_views", "joined" (new creators who joined during the month)}.
     """
     start, end = bounds(month_key)
     month_start, month_end = np.datetime64(start, "D"), np.datetime64(end, "D")
@@ -603,4 +603,5 @@ def simulate_month(month_key: int, plan: dict[str, float] | None = None, prefix:
         "views": by_segment(views),
         "qualified_views": int(qualified.sum()),
         "multipliers": {s: float(m) for s, m in zip(SEGMENTS, multiplier)},
+        "joined": len(joiners["id"]),
     }

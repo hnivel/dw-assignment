@@ -6,6 +6,10 @@ from . import months
 from .db import app_db, rows, run_query, warehouse
 
 
+# Checks 1 to 6 of the quality gate, in the order of the report and the user interface.
+CHECK_ORDER = ["DQ_NO_CREATOR", "DQ_LAYERS", "DQ_UNMAPPED", "DQ_BUDGET", "DQ_PENDING", "DQ_RUN_DUPLICATE"]
+
+
 def approved_run_id(conn, month_key: int) -> str:
     row = conn.execute("SELECT run_id FROM payout_run WHERE month_key = %s AND status IN ('APPROVED', 'PAID')",
                        (month_key,)).fetchone()
@@ -38,7 +42,8 @@ def create_snapshot(month_key: int, user_id: str, tau: datetime | None = None) -
         for name in ("Q1", "Q2", "Q9"):
             run_query(ch, name, params)
         report = rows(ch, "SELECT check_id, check_name, target_table, metric_value, threshold, status, details "
-                          "FROM mart_dq_result WHERE snapshot_id = {snapshot_id:String} ORDER BY check_id", params)
+                          "FROM mart_dq_result WHERE snapshot_id = {snapshot_id:String} "
+                          "ORDER BY indexOf({check_order:Array(String)}, check_id)", params | {"check_order": CHECK_ORDER})
         passed = all(r["status"] != "FAIL" for r in report)
         conn.execute("INSERT INTO input_snapshot (snapshot_id, month_key, audit_as_of, dq_passed, dq_report, "
                      "dq_rule_version, created_by) VALUES (%s, %s, %s, %s, %s, %s, %s)",
