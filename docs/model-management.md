@@ -105,15 +105,15 @@ s.t. Σ_s x_s = T                           C1: total traffic fixed
      x_NEW ≥ s_new · T                     C2: minimum NEW share
      ψ_s · L_s ≤ x_s ≤ u_s · L_s,  s ∈ {T1, T2, T3}   C3: band around last month
      x_s ≥ σ_s · T,  s ∈ {T1, T2, T3}              C5: minimum share of all traffic
-     Σ_s p_s · x_s ≤ B                     C4: forecast pay within the budget (million VND)
+     Σ_s p_s · (ΣL / T) · x_s ≤ B          C4: forecast pay within the budget (million VND)
      x_s ≥ 0
 ```
 
-Slide 9 uses one ψ = 0.8 and one upper band of 1.2 for all tiers; the policy holds them per tier, with these values as defaults. C5 is an extension beyond the slides. C3 is relative to last month, so a tier that sits at its lower band every month keeps only ψ^n of its traffic after n months (0.8^6 ≈ 26%). C5 is relative to the total traffic of the month and therefore does not compound; it stops the gradual loss of traffic of the tiers with low watch time per impression. With σ_s = 0 (the default) C5 is inactive and the model is the slide model. In the solver, C3 and C5 combine into one lower bound max(ψ_s L_s, σ_s T); a plan is infeasible when that bound exceeds u_s L_s. From C1, C3 and C5 follows a hard limit on the NEW share, computed and shown before solving:
+Slide 9 uses one ψ = 0.8 and one upper band of 1.2 for all tiers; the policy holds them per tier, with these values as defaults. C5 is an extension beyond the slides. C3 is relative to last month, so a tier that sits at its lower band every month keeps only ψ^n of its traffic after n months (0.8^6 ≈ 26%). C5 is relative to the total traffic of the month and therefore does not compound; it stops the gradual loss of traffic of the tiers with low watch time per impression. With σ_s = 0 (the default) C5 is inactive and the model is the slide model. In the solver, C3 and C5 combine into one lower bound max(ψ_s L_s, σ_s T); a plan is infeasible when that bound exceeds u_s L_s. C4 prices the impressions at last month's pay per impression scaled by ΣL / T, the factor by which the Pay LP lowers every rate when the capacity T exceeds last month's traffic ΣL. Without the scaling, every impression of a capacity increase would look more expensive than it will be, because the Pay LP always spends exactly B; the budget would then push the extra traffic to the cheapest segment instead of the segment with the most watch time. When T = ΣL the factor is 1. From C1, C3 and C5 follows a hard limit on the NEW share, computed and shown before solving:
 
 s_new_max = 1 − Σ_{s ≠ NEW} max(ψ_s L_s, σ_s T) / T.
 
-**Reported, not decided.** After solving, the plan reports for every segment the change against last month (x_s / L_s − 1), whether the segment sits at a band edge, the forecast watch time (w_s · x_s), last month's pay and the forecast pay (p_s · L_s and p_s · x_s), and the **forecast top-up**. The forecast assumes that each protected creator's merit scales with the traffic of the creator's segment: forecast top-up = Σ_i max(0, F_i − merit_i^last · x_s(i) / L_s(i)), over the protected creators of last month's approved run, with F_i = φ × the mean pay of the last three months. A segment row carries a **top-up risk** flag when x_T1 < φ · L_T1. The top-up is decided by the Pay LP after the month, on real views. The forecast top-up is reported, not constrained: a plan that lowers Tier 1 traffic can therefore leave a top-up that the Pay LP finances by lowering every rate (April 2026: 393 million VND), and the Approver judges whether that forecast is acceptable before approving the plan.
+**Reported, not decided.** After solving, the plan reports for every segment the change against last month (x_s / L_s − 1), whether the segment sits at a band edge, the forecast watch time (w_s · x_s), last month's pay and the forecast pay (p_s · L_s and p_s · (ΣL / T) · x_s), and the **forecast top-up**. The forecast assumes that each protected creator's merit scales with the traffic of the creator's segment: forecast top-up = Σ_i max(0, F_i − merit_i^last · x_s(i) / L_s(i) · ΣL / T), over the protected creators of last month's approved run, with F_i = φ × the mean pay of the last three months. A segment row carries a **top-up risk** flag when x_T1 < φ · L_T1. The top-up is decided by the Pay LP after the month, on real views. The forecast top-up is reported, not constrained: a plan that lowers Tier 1 traffic can therefore leave a top-up that the Pay LP finances by lowering every rate (March 2026: the plan lowers Tier 1 by 16.4% with a forecast top-up of 201 million VND, and the Pay LP pays 455 million VND), and the Approver judges whether that forecast is acceptable before approving the plan.
 
 ---
 
@@ -137,10 +137,16 @@ The KPIs of every payout run are computed by Q4 and stored in long format (one r
 | `budget_accuracy` | Total pay / B | 99.5% to 100% |
 | `floor_violations` | Protected creators paid below their floor | 0 |
 | `merit_share` | 1 − total top-up / total pay | High (most pay earned on views) |
-| `max_rpm_change` | Largest relative change of a rate against last month | Shown |
+| `max_rpm_change` | Largest relative change of a rate against last month, up or down | Shown |
+| `max_rate_cut` | Largest relative decrease of a rate against last month | Shown |
+| `max_rate_rise` | Largest relative increase of a rate against last month | Shown |
+| `total_topup_vnd` | Total top-up of the run | Shown |
+| `creators_topped_up` | Creators who receive a top-up | Shown |
 | `protected_creators` | Number of protected creators | Shown |
 | `creators_paid` | Creators with a positive pay | Shown |
 | `category_rules_broken` | Priority rules r_k ≥ m · r_l of the policy that the run's rates break | 0 |
+
+A pay trial computes the same eleven KPIs in Python (`modeling.pay_kpis`) without storing them; with no overridden field, they equal those of the stored Pay LP run.
 
 ---
 
@@ -152,7 +158,7 @@ A payout calculation is requested with a snapshot identifier and a policy versio
 
 ### 4.2 The Plan's traffic becomes Pay's views
 
-The approved plan of month `m` is applied during the month. In the demonstration the recommender is played by the simulator: `exposure.planned_impressions` converts the approved x_s into absolute impressions per segment, and `world.simulate_month` multiplies each segment's organic impressions by m_s = x_s / O_s, where O_s is the segment's organic impressions. Views respond with a saturating curve, views × m_s^α_s with α = 0.6 (NEW), 0.9 (T1), 0.8 (T2) and 0.75 (T3) ([simulation.md](simulation.md)). The resulting daily statistics flow through the ETL into the marts and become the views v_ic that the Pay LP settles after the month. A month without an approved plan (January, and February in the demonstration) runs on organic traffic.
+The approved plan of month `m` is applied during the month. In the demonstration the recommender is played by the simulator: `exposure.planned_impressions` converts the approved x_s into absolute impressions per segment, and `world.simulate_month` multiplies each segment's organic impressions by m_s = x_s / O_s, where O_s is the segment's organic impressions. Views respond with a saturating curve, views × m_s^α_s with α = 0.6 (NEW), 0.9 (T1), 0.8 (T2) and 0.75 (T3) ([simulation.md](simulation.md)). The resulting daily statistics flow through the ETL into the marts and become the views v_ic that the Pay LP settles after the month. A month without an approved plan (January in the demonstration) runs on organic traffic.
 
 ### 4.3 Total paid equals the fund, to the VND
 
@@ -199,10 +205,10 @@ A policy is identified by `POL-yyyymm` and a version number. A version is never 
 | (created) → `DRAFT` | Analyst | A payout run is created by "Calculate payouts" (three runs at once); a plan by "Calculate plan". |
 | `DRAFT` → `SUBMITTED` | The Analyst who created it | Only the creator of the item can submit it. The user interface offers submission only for feasible items. |
 | `SUBMITTED` → `APPROVED` | Approver | The item is submitted; the approver is not its creator (also a database constraint); the result is not infeasible; for a payout run, the snapshot passed the quality gate; no other run (or plan) of the month is already approved (partial unique index). |
-| `SUBMITTED` → `REJECTED` | Approver | The item is submitted; the approver is not its creator. |
+| `SUBMITTED` → `REJECTED` | Approver | The item is submitted; the approver is not its creator. The user interface requires a reason, which is stored as the comment of the transition. |
 | `APPROVED` → `PAID` | Finance | Payout runs only; the run is approved. |
 
-Every transition is appended to `decision_log` with the user, the time and an optional comment. Rule violations are reported by the API as HTTP 403 (wrong role or own item), 409 (wrong status, infeasible result, failed gate, a second approval in the month) or 404 (unknown item). When a payout run is approved, the settlement ledger `dss_settlement_ledger` is written in the same request (`app_sql/ledger.sql`): `PAID` and `HELD` days of the month, `RELEASED` days held earlier and now audited, and `ADJUSTED` days paid earlier whose audit changed.
+Every transition is appended to `decision_log` with the user, the time and the comment. Rule violations are reported by the API as HTTP 403 (wrong role or own item), 409 (wrong status, infeasible result, failed gate, a second approval in the month) or 404 (unknown item). Once an item of the month is approved, the user interface replaces *Approve* and *Reject* on the other items of the month with a note, because a second approval would be refused. A paid month is closed: the API refuses with 409 to simulate, load, freeze, save a policy version, calculate runs or plans, or run trials for it, so that the paid run remains the final result of the month. When a payout run is approved, the settlement ledger `dss_settlement_ledger` is written in the same request (`app_sql/ledger.sql`): `PAID` and `HELD` days of the month, `RELEASED` days held earlier and now audited, and `ADJUSTED` days paid earlier whose audit changed.
 
 ---
 
@@ -254,11 +260,13 @@ The **what-if sweep** (`POST /api/exposure/sweep`) solves the Plan LP for every 
 
 Goal-seeking is offered on the Pay side, where the monthly trade-off between the budget, the floors and the rates is costly and changes from month to month. Both questions solve the Pay LP repeatedly on the frozen inputs of a run (its snapshot and policy) and use bisection, which is valid because each outcome moves in one direction with the searched value.
 
-**Highest floor within a top-up limit** (`POST /api/runs/{run_id}/seek-floor`): the floors F_i are scaled from the policy ratio to a candidate ratio, and the answer is the highest ratio whose minimal top-up U* stays within the limit; a lower floor never needs more top-up. In February 2026 (Tết) the run needs 139 M VND of top-up at a floor of 90%, 85 M at 85%, 49 M at 80%, 12 M at 70% and none at 60%; a limit of 50 M VND gives a floor of about 80%. On the slide 8 example with a budget of 40 M VND, a top-up limit of 0 gives 77.8% and a limit of 6 M VND gives 81.1% (test `test_seek_floor_ratio_within_topup_limit`).
+**Highest floor within a top-up limit** (`POST /api/runs/{run_id}/seek-floor`): the floors F_i are scaled from the policy ratio to a candidate ratio, and the answer is the highest ratio whose minimal top-up U* stays within the limit; a lower floor never needs more top-up. In February 2026 (Tết) the run needs about 186 M VND of top-up at the policy floor of 90%; a limit of 50 M VND gives a floor of 77.4%, at which the largest rate cut rises to 26.2%. On the slide 8 example with a budget of 40 M VND, a top-up limit of 0 gives 77.8% and a limit of 6 M VND gives 81.1% (test `test_seek_floor_ratio_within_topup_limit`).
 
-**Budget that limits the rate cut** (`POST /api/runs/{run_id}/seek-fund`): the answer is the smallest budget, up to twice the run's budget, for which no category rate falls by more than a given share against last month; a larger budget lets the rates stay closer to last month. In February 2026 the largest cut is 28.2% at 5.0 bn VND; keeping every cut within 15% needs about 5.79 bn VND. On the slide 8 example, a cut of at most 10% needs 54 M VND, 0.9 times the 60 M VND that last month's rates would cost (test `test_seek_budget_for_rate_cut_slide_8`).
+**Budget that limits the rate cut** (`POST /api/runs/{run_id}/seek-fund`): the answer is the smallest budget, up to twice the run's budget, for which no category rate falls by more than a given share against last month; a larger budget lets the rates stay closer to last month. In February 2026 the largest cut is 25.5% at 5.0 bn VND; keeping every cut within 15% needs about 5.85 bn VND, with a top-up of 55.6 M VND. On the slide 8 example, a cut of at most 10% needs 54 M VND, 0.9 times the 60 M VND that last month's rates would cost (test `test_seek_budget_for_rate_cut_slide_8`).
 
 The Plan page offers what-if curves (new-creator share, budget) but no goal-seeking: on the demonstration data the watch time barely changes with the plan settings, so plan-side targets either follow from the parameters directly or reach their bounds.
+
+**Trials.** A goal-seeking answer, or any other change of a parameter, can be tried before it is saved. A trial (`POST /api/trials/pay`, `POST /api/trials/plan`, Analyst only) solves the Pay LP on a snapshot, or the Plan LP for a month, with a stored policy version whose fields are partly overridden, and returns the KPIs and rates or the planned impressions without storing anything. A trial therefore cannot be submitted, approved or paid; to make a tried value official, the Analyst saves a new policy version and calculates again. The Pay settings are edited and tried on the Payouts page, the Plan settings on the Plan page.
 
 ### 7.4 Comparison with the baselines
 
@@ -267,20 +275,20 @@ The Payouts page compares the three scenarios of a month side by side. The demon
 | Month | Gate | NEW share of impressions | Plan | DSS budget used / below floor | B2 budget used / below floor | B1 budget used / below floor |
 | --- | --- | ---: | --- | --- | --- | --- |
 | January 2026 | PASS | 10.2% | none (first month) | 100.00% / 0 | 100.00% / 0 | 98.03% / 0 |
-| February 2026 (Tết) | PASS | 8.6% | INFEASIBLE (s_new 8.7%, s_new_max 44.8%) | 100.00% / 0 | 100.00% / 42 | 126.58% / 10 |
-| March 2026 | PASS | 9.4% | OPTIMAL (s_new 9.4%, s_new_max 19.1%) | 100.00% / 0 | 100.00% / 48 | 91.86% / 62 |
-| April 2026 | PASS | 12.3% | OPTIMAL (s_new 9.3%, s_new_max 31.8%) | 100.00% / 0 | 100.00% / 79 | 98.11% / 82 |
-| May 2026 | PASS | 10.3% | OPTIMAL (s_new 10.3%, s_new_max 31.7%) | 100.00% / 0 | 100.00% / 53 | 99.56% / 54 |
+| February 2026 (Tết) | PASS | 17.2% | OPTIMAL (s_new 8.7%, s_new_max 44.8%) | 100.00% / 0 | 100.00% / 44 | 119.85% / 19 |
+| March 2026 | PASS | 9.4% | OPTIMAL (s_new 9.4%, s_new_max 26.5%) | 100.00% / 0 | 100.00% / 82 | 91.75% / 96 |
+| April 2026 | PASS | 9.3% | OPTIMAL (s_new 9.3%, s_new_max 31.8%) | 100.00% / 0 | 100.00% / 73 | 98.18% / 76 |
+| May 2026 | PASS | 10.3% | OPTIMAL (s_new 10.3%, s_new_max 29.3%) | 100.00% / 0 | 100.00% / 47 | 99.69% / 48 |
 
-January has no protected creators (nobody was paid in December), so no floor can be broken. In every later month the DSS spends exactly the budget and leaves no protected creator below the floor, while keeping last month's rates (B1) overspends or underspends and a uniform cut (B2) breaks between 42 and 79 floors. From February the budget is 5.0 bn VND, because the reserve held back in the previous month (200 million VND) is added.
+January has no protected creators (nobody was paid in December), so no floor can be broken. In every later month the DSS spends exactly the budget and leaves no protected creator below the floor, while keeping last month's rates (B1) overspends or underspends and a uniform cut (B2) breaks between 44 and 82 floors. From February the budget is 5.0 bn VND, because the reserve held back in the previous month (200 million VND) is added.
 
-**February (Tết).** Entertainment views surge between 10 and 25 February. Keeping January's rates would pay 126.58% of the 5.0 bn VND budget; cutting every rate by the same factor leaves 42 protected creators below their floor. The DSS pays exactly the budget with no creator below the floor: it cuts Entertainment from 9,588 to 6,883 VND and General from 9,091 to 6,526 (both −28.2%, the largest change of the month), Music from 10,909 to 8,369 and Tech from 10,909 to 8,876, keeps Education close to January (9,972 against 10,909 VND, above 1.2 times the General rate), and pays about 141 million VND of top-up (2.8% of pay).
+**February (Tết).** Entertainment views surge between 10 and 25 February. Keeping January's rates would pay 119.85% of the 5.0 bn VND budget; cutting every rate by the same factor leaves 44 of the 131 protected creators below their floor. The DSS pays exactly the budget with no creator below the floor: it cuts Entertainment from 9,588 to 7,145 VND and General from 9,091 to 6,775 (both −25.5%, the largest change of the month), Music from 10,909 to 8,431 (−22.7%) and Tech to 9,572 (−12.3%), raises Education slightly to 11,065 VND (+1.4%, above 1.2 times the General rate), and pays about 186 million VND of top-up (3.7% of pay).
 
-**The infeasible February plan.** The February plan is infeasible under the slide model, and this is the intended behaviour of the model rather than a defect. The capacity forecast T for February is 1,621.0 million impressions, about 30% above January's total of 1,245.1 million, because of the Tết surge; the budget constraint C4 prices these impressions at January's pay per impression p_s. Even with every established segment at its band floor and all remaining traffic given to NEW (the cheapest segment), the forecast pay exceeds the budget unless ψ is well below the default (about 0.64 before the reserve was carried into the budget). With the default ψ = 0.8 no plan exists, so the plan stays a draft and February runs on organic traffic. This is a discussion point: the Plan LP's budget constraint assumes last month's rates, whereas the Pay LP will lower the rates after a surge; a surge month therefore needs either a lower ψ or a budget constraint that anticipates the rate cut.
+**The February plan.** The capacity forecast T for February is 1,621.0 million impressions, about 30% above January's total of 1,245.1 million, because of the Tết surge. The budget constraint C4 prices these impressions at January's pay per impression scaled by 1,245.1 / 1,621.0 ≈ 0.77, the rate at which the Pay LP will spend exactly the budget, so a plan exists at the default ψ = 0.8. Every established tier reaches its upper band of +20%, because each has a higher watch time per impression than the new creators. C1 nevertheless allocates the whole capacity, and NEW is the only segment without an upper band, so the new creators receive the remaining 278.9 million impressions: 120% more than in January and 17.2% of the capacity, against a required minimum of 8.7%. In March, when the capacity falls to 1,461.5 million impressions, the plan reduces the impressions of new creators by about 50%. The swing is a property of the model rather than an allocation chosen for the new creators ([limitations.md](limitations.md) §1.3).
 
 ### 7.5 State of a run
 
-The run registry (`GET /api/runs`, the Models page) lists every run of a month with its scenario, policy version, solver status, workflow status, who prepared it and when, who decided and when, and who paid and when. The decision log lists every status change. Each plan shows its solver status and workflow status on the Plan page.
+The run registry (`GET /api/runs`, the Models page) lists every run of a month with its run and snapshot identifiers, scenario, policy version, solver status, workflow status, who prepared it and when, who decided and when, and who paid and when. The decision log lists every status change. Each plan shows its solver status and workflow status on the Plan page.
 
 ### 7.6 Rerun of any month
 

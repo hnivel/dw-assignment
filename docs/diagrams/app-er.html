@@ -60,7 +60,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="app-er-title app-er-desc">
         <title id="app-er-title">Application records: snapshots, policies, runs, plans</title>
-        <desc id="app-er-desc">Entity relationship model of the PostgreSQL application database: users create snapshots and immutable policy versions; payout runs reference a snapshot and a policy version, exposure plans a policy version; snapshots record the version of the business gate limits in dq_rule_set; partial unique indexes allow one approved run and one approved plan per month, and decision_log records every status change.</desc>
+        <desc id="app-er-desc">Entity relationship model of the PostgreSQL application database: users create snapshots and immutable policy versions; payout runs reference a snapshot and a policy version, exposure plans a policy version; snapshots record the version of the business gate limits in dq_rule_set; partial unique indexes allow one approved run and one approved plan per month, decision_log records every status change, and month_simulation stores the summary of each simulated month.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6B6A65"/></marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#C96442"/></marker>
@@ -262,6 +262,22 @@
 <text x="1020" y="572" fill="#141413" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">UQ month_key WHERE</text>
 <text x="1020" y="586" fill="#141413" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">   status = &#x27;APPROVED&#x27;</text>
 <text x="1020" y="600" fill="#141413" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">CHECK decided_by &lt;&gt; created_by</text>
+<rect x="704" y="480" width="232" height="136" rx="6" fill="#FAF9F5"/>
+<rect x="704" y="480" width="232" height="136" rx="6" fill="#FFFFFF" stroke="#141413" stroke-width="1"/>
+<rect x="714" y="488" width="40" height="12" rx="2" fill="none" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/><text x="734.0" y="497" fill="#141413" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.08em" text-anchor="middle">ENTITY</text>
+<text x="716" y="516" fill="#141413" font-size="12" font-family="Geist, system-ui, sans-serif" font-weight="600">month_simulation</text>
+<text x="716" y="530" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">summary of a simulated month</text>
+<line x1="704" y1="540" x2="936" y2="540" stroke="#141413" stroke-opacity="0.5" stroke-width="0.8"/>
+<text x="716" y="558" fill="#C96442" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">#</text>
+<text x="730" y="558" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">month_key</text>
+<text x="924" y="558" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">yyyymm</text>
+<text x="716" y="573" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="730" y="573" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">summary</text>
+<text x="924" y="573" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="end">JSONB</text>
+<text x="716" y="588" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">→</text>
+<text x="730" y="588" fill="#141413" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace" font-weight="500">created_by</text>
+<text x="716" y="603" fill="#6B6A65" font-size="9" font-family="'Geist Mono', ui-monospace, monospace"></text>
+<text x="730" y="603" fill="#6B6A65" font-size="9.5" font-family="'Geist Mono', ui-monospace, monospace">created_at</text>
 <text x="352" y="560" fill="#6B6A65" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">Users are referenced by created_by, decided_by,</text>
 <text x="352" y="576" fill="#6B6A65" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">paid_by and user_id;</text>
 <text x="352" y="592" fill="#6B6A65" font-size="14" font-family="'Instrument Serif', 'Noto Serif', serif" font-style="italic">only the main links are drawn.</text>

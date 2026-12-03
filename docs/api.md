@@ -16,6 +16,8 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 
 **Errors.** Errors are returned as `{"detail": "<message>"}` with the status codes 400, 401, 403, 404, 409 or 422. The most frequent business errors are 409 (a rule of the workflow or of the data prevents the action) and 404 (unknown identifier).
 
+**Closed months.** A month whose approved payout run is paid is closed. Every endpoint that would add data or results to such a month returns 409 `This month is paid and closed: nothing can be loaded, frozen or calculated for it`: simulate, ETL, snapshots, policies, payout runs, pay trials, plans and plan trials. The month is identified by `month_key` or, for payout runs and pay trials, by the month of the snapshot. Read-only endpoints, goal seeking, rerun and export remain available, so a paid month can still be explained and reproduced.
+
 **Identifiers and units.** Months are integers `yyyymm` (`202606`). Snapshots are `SNAP-yyyymm-nn`, payout runs `RUN-yyyymm-nnn`, plans `EXP-yyyymm-nn`, policies `POL-yyyymm` with an integer version. Amounts are in VND unless stated otherwise. In plan inputs and results, impressions are in millions, watch time per impression in seconds and pay per impression in VND (slide units); a plan's `watch_time` from the what-if and goal-seek endpoints is in million seconds. Ratios (shares, changes, ψ) are fractions, not percentages. Date-times are ISO 8601.
 
 ## 2. Endpoint summary
@@ -26,6 +28,7 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | GET | `/api/months` | any | Months of the horizon with their progress flags |
 | GET | `/api/months/{month_key}/overview` | any | Snapshots, policies, runs, plans and decision log of a month |
 | POST | `/api/world/{month_key}/simulate` | Analyst | Run the month in the simulated world (Recommender step) |
+| GET | `/api/world/{month_key}/summary` | any | Stored summary of a month that has run |
 | POST | `/api/etl/{month_key}` | Analyst | Load the sources as of the month's cut-off |
 | GET | `/api/etl/{month_key}/layers` | any | Row counts per layer and source, and unresolved rejects |
 | POST | `/api/snapshots` | Analyst | Freeze a month and run the quality gate |
@@ -42,6 +45,8 @@ Read-only endpoints and the model-management calculations (what-if, goal-seek, r
 | POST | `/api/runs/{run_id}/seek-floor` | any | Goal-seek the highest floor ratio within a top-up limit |
 | POST | `/api/runs/{run_id}/seek-fund` | any | Goal-seek the smallest budget that limits the largest rate cut |
 | POST | `/api/runs/{run_id}/pay` | Finance | Pay an approved run |
+| POST | `/api/trials/pay` | Analyst | Try Pay settings on a snapshot without storing anything |
+| POST | `/api/trials/plan` | Analyst | Try Plan settings on a month without storing anything |
 | GET | `/api/runs/{run_id}/export` | any | Payout file (CSV) of an approved or paid run |
 | POST | `/api/decisions/{object_type}/{object_id}/{action}` | per action | Submit, approve or reject a run or a plan |
 | GET | `/api/models` | any | Model base and directory |
@@ -86,9 +91,9 @@ Response: `{"snapshots": [...], "policies": [...], "runs": [...], "plans": [...]
 
 ### POST /api/world/{month_key}/simulate (Analyst)
 
-Simulates the month and writes it into the six sources, following the month's approved plan if any. No body.
+Simulates the month and writes it into the six sources, following the month's approved plan if any, and stores the summary in the application table `month_simulation`. No body.
 
-Errors: 404 when the month is outside the horizon; 409 when the month is already simulated or the previous month has not been loaded through the ETL.
+Errors: 404 when the month is outside the horizon; 409 when the month is closed, is already simulated, or the previous month has not been loaded through the ETL.
 
 Response (impressions and views are absolute counts per segment `NEW`, `T1`, `T2`, `T3`):
 
@@ -98,10 +103,14 @@ Response (impressions and views are absolute counts per segment `NEW`, `T1`, `T2
  "organic_impressions": {"NEW": 0, "T1": 0, "T2": 0, "T3": 0},
  "impressions": {"...": 0}, "organic_views": {"...": 0}, "views": {"...": 0},
  "multipliers": {"NEW": 1.0, "T1": 1.0, "T2": 1.0, "T3": 1.0},
- "qualified_views": 580000000}
+ "qualified_views": 580000000, "joined": 117}
 ```
 
-(The numbers above are illustrative of the shape only.)
+(The numbers above are illustrative of the shape only.) `creators` counts the active creators of the month per segment; `joined` is the number of new creators who joined during the month, so the new creators at month start are `creators.NEW − joined`.
+
+### GET /api/world/{month_key}/summary
+
+Returns the summary stored by the simulation of the month, in the shape above, so that the Recommender page can show it after the run. Error 404 when the month has not run.
 
 ### POST /api/etl/{month_key} (Analyst)
 
@@ -127,7 +136,7 @@ Response:
 
 ### POST /api/snapshots (Analyst)
 
-Body: `{"month_key": 202606}`. Builds the month's marts as known at the cut-off τ (Q1, Q2), runs the six checks of the quality gate (Q9) with the latest version of the business limits, and records the snapshot and that version (`dq_rule_version`). Response:
+Body: `{"month_key": 202606}`. Builds the month's marts as known at the cut-off τ (Q1, Q2), runs the six checks of the quality gate (Q9) with the latest version of the business limits, and records the snapshot and that version (`dq_rule_version`). `dq_report` lists the checks in the order 1 to 6 (`DQ_NO_CREATOR`, `DQ_LAYERS`, `DQ_UNMAPPED`, `DQ_BUDGET`, `DQ_PENDING`, `DQ_RUN_DUPLICATE`); for `DQ_BUDGET`, `details` holds the measured fund, reserve and last month's fund, from which the page shows the reserve and the change of the fund. Error 409 when the month is closed. Response:
 
 ```json
 {"snapshot_id": "SNAP-202606-01", "month_key": 202606, "audit_as_of": "2026-07-03T12:00:00Z", "dq_passed": true,
@@ -169,11 +178,33 @@ Saves a new version of the month's policy. Body (all fields required):
 
 Response: `{"policy_id": "POL-202606", "version": 2}`. Error 422 when `cr_low_ratio ≥ cr_high_ratio` or a field is out of range.
 
+### Trials (Analyst)
+
+A trial solves a model with a stored policy version whose fields are partly overridden. A trial writes nothing: it creates no payout run, plan, policy version or warehouse row, and therefore cannot be submitted, approved, exported or paid. The body names the base policy version and an optional `overrides` object; the merged policy is validated exactly as `POST /api/policies` validates a new version. Errors: 403 for a user who is not the Analyst; 404 for an unknown snapshot or policy; 409 when the month is closed; 422 for a field outside the trial's field list, a value out of range, `cr_low_ratio ≥ cr_high_ratio` or an invalid priority rule.
+
+#### POST /api/trials/pay
+
+Body: `{"snapshot_id": "SNAP-202606-01", "policy_id": "POL-202606", "policy_version": 1, "overrides": {"floor_ratio": 0.85}}`. The overrides may contain the Pay fields `fund_vnd`, `reserve_ratio`, `floor_ratio`, `min_videos`, `category_rules`, `rpm_min_vnd`, `bonus_max_ratio`, `cr_low_ratio`, `cr_high_ratio` and `topup_tolerance`; the distributable amount is recomputed as fund × (1 − reserve). The endpoint loads the snapshot inputs with the merged policy and solves the Pay LP only. Response:
+
+| Field | Meaning |
+| --- | --- |
+| `solver_status` | `OPTIMAL` or `INFEASIBLE`; `null` when the floors exceed the budget |
+| `budget_vnd`, `reserve_in_vnd` | Budget B of the trial and the reserve carried in from last month |
+| `error` | Reason why no split exists (floors above the budget, or no feasible rates); otherwise `null` |
+| `kpis` | The eleven KPIs of Q4 (see `GET /api/months/{month_key}/compare`); `null` when `error` is set |
+| `rates` | Per category: `category`, `last_month_rpm`, `trial_rpm` |
+
+With no overrides, the KPIs and rates equal those of the official Pay LP run on the same snapshot and policy version.
+
+#### POST /api/trials/plan
+
+Body: `{"month_key": 202606, "policy_id": "POL-202606", "policy_version": 1, "overrides": {"d_min": 400000, "psi_t2": 0.85}}`. The overrides may contain `fund_vnd`, `reserve_ratio`, `floor_ratio`, `d_min`, `psi_t1..t3`, `upper_band_t1..t3` and `min_share_t1..t3`. The endpoint solves the Plan LP with the merged policy and returns one row in the shape of `POST /api/exposure/sweep` (`s_new`, `psi`, `feasible`, `impressions`, `watch_time`, `forecast_topup`, `change`) plus `s_new_max` and `budget_vnd` (the budget B of the trial). Error 409 when the month has no baseline.
+
 ## 6. Payout runs
 
 ### POST /api/runs (Analyst)
 
-Body: `{"snapshot_id": "SNAP-202606-01", "policy_id": "POL-202606", "policy_version": 1}`. Runs the Pay LP and the two baselines on the snapshot. Response: `{"run_ids": ["RUN-202606-001", "RUN-202606-002", "RUN-202606-003"]}`, in the order DSS (`DSS_LP`), B2 (`B2_UNIFORM`), B1 (`B1_KEEP_RPM`). Error 404 for an unknown snapshot or policy.
+Body: `{"snapshot_id": "SNAP-202606-01", "policy_id": "POL-202606", "policy_version": 1}`. Runs the Pay LP and the two baselines on the snapshot. Response: `{"run_ids": ["RUN-202606-001", "RUN-202606-002", "RUN-202606-003"]}`, in the order DSS (`DSS_LP`), B2 (`B2_UNIFORM`), B1 (`B1_KEEP_RPM`). Error 404 for an unknown snapshot or policy; 409 when the snapshot's month is closed.
 
 ### GET /api/runs?month={month_key}
 
@@ -186,8 +217,8 @@ Compares the month's feasible runs. Response:
 | Key | Content |
 | --- | --- |
 | `runs` | `run_id`, `scenario`, `status`, `solver_status`, `snapshot_id`, `policy_id`, `policy_version` |
-| `kpis` | Q5: `kpi_name`, `run_id`, `value` for `budget_accuracy`, `merit_share`, `floor_violations`, `protected_creators`, `creators_paid`, `category_rules_broken`, `max_rpm_change` |
-| `rpm` | Q5: `category_code`, `run_id`, `rpm_prev_vnd`, `rpm_vnd`, `rpm_change` |
+| `kpis` | Q5: `kpi_name`, `run_id`, `value` for the eleven KPIs `budget_accuracy`, `merit_share`, `floor_violations`, `protected_creators`, `creators_paid`, `category_rules_broken`, `max_rpm_change` (largest change up or down), `max_rate_cut`, `max_rate_rise`, `total_topup_vnd` and `creators_topped_up` |
+| `rpm` | Q5: `category_code`, `run_id`, `rpm_prev_vnd`, `rpm_vnd`, `rpm_change`, and the weighted views `weighted_qviews_k` of the run and `weighted_qviews_prev_k` of last month's approved run (thousands), so that a rate change can be read against the change in views |
 | `income` | Q6: per run and tier, and per run and dominant category: `creators`, `median_change`, `p10_change`, `below_floor` |
 
 ### GET /api/runs/{run_id}/creators?limit=200
@@ -196,7 +227,7 @@ Creators of the run, largest payout first: `creator_id`, `tier_at_start`, `domin
 
 ### GET /api/runs/{run_id}/creators/{creator_id}
 
-Explanation of one payout (Q7), one row per category: `category_code`, `gross_qviews`, `invalid_qviews`, `held_qviews`, `blocked_qviews`, `released_qviews`, `net_qviews_k`, `completion_ratio`, `engagement_bonus_ratio`, `weighted_qviews_k`, `rpm_vnd`, `merit_vnd_exact`, and the creator-level `topup_vnd_exact`, `topup_reason`, `audit_adjustment_vnd`, `payout_gross_vnd`, `payout_net_vnd`, `payout_prev_vnd`. Error 404 for an unknown run.
+Explanation of one payout (Q7), one row per category: `category_code`, `gross_qviews`, `invalid_qviews`, `held_qviews`, `blocked_qviews`, `released_qviews`, `net_qviews_k`, `completion_ratio`, `engagement_bonus_ratio`, `weighted_qviews_k`, `rpm_vnd`, `merit_vnd_exact`, and the creator-level `topup_vnd_exact`, `topup_reason`, `audit_adjustment_vnd`, `payout_gross_vnd`, `payout_net_vnd`, `payout_prev_vnd`, `is_protected`, `floor_vnd` (F_i) and `payout_avg3_vnd` (the mean pay of the paid months among the last three, the base of the floor). Error 404 for an unknown run.
 
 ### POST /api/runs/{run_id}/rerun
 
@@ -216,13 +247,13 @@ Pays an approved run: writes the payslips of the period into the Finance source 
 
 ### GET /api/runs/{run_id}/export
 
-The payout file of an approved or paid run as CSV (`text/csv`, file name `<run_id>.csv`), one line per creator with a positive net amount: `creator_id`, `handle`, `payout_method`, `payout_gross_vnd`, `topup_vnd`, `audit_adjustment_vnd`, `payout_net_vnd` (Q11). Error 409 when the run is neither approved nor paid.
+The payout file of an approved or paid run as CSV (`text/csv`, file name `<run_id>.csv`), one line per creator with a positive net amount: `creator_id`, `handle`, `payout_method`, `payout_gross_vnd`, `topup_vnd` (rounded to whole VND), `audit_adjustment_vnd`, `payout_net_vnd` (Q11). Error 409 when the run is neither approved nor paid.
 
 ## 7. Decisions
 
 ### POST /api/decisions/{object_type}/{object_id}/{action}
 
-`object_type` is `runs` or `plans`; `action` is `submit`, `approve` or `reject`. Body: `{"comment": ""}` (optional text). Requires `X-User`. Response: `{"run_id": "...", "status": "SUBMITTED"}` (or `plan_id`).
+`object_type` is `runs` or `plans`; `action` is `submit`, `approve` or `reject`. Body: `{"comment": ""}` (optional text, stored in the decision log). The user interface requires a non-empty comment for a rejection, so that the reason is recorded. Requires `X-User`. Response: `{"run_id": "...", "status": "SUBMITTED"}` (or `plan_id`).
 
 | Error | Cause |
 | --- | --- |
@@ -254,7 +285,7 @@ Body: `{"month_key": 202606, "policy_id": "POL-202606", "policy_version": 1}`. S
  "total_impressions_m": 1664.3, "s_new_max": 0.311}
 ```
 
-(Values illustrative.) An infeasible plan is stored with `solver_status` `INFEASIBLE` and empty results. Error 409 as for the baseline.
+(Values illustrative.) An infeasible plan is stored with `solver_status` `INFEASIBLE` and empty results. Error 409 as for the baseline, and when the month is closed.
 
 ### GET /api/exposure/{month_key}/plans
 
@@ -262,7 +293,7 @@ Response: `{"plans": [...], "segments": [...]}`: the `exposure_plan` rows of the
 
 ### GET /api/exposure/{month_key}/review
 
-Plan against actual (Q14), one row per segment: `segment_code`, `planned_m`, `delivered_m`, `delivery_gap`, `forecast_pay_vnd`, `actual_pay_vnd`, `forecast_error`. Error 409 when the month has no approved plan.
+Plan against actual (Q14), one row per segment: `segment_code`, `planned_m`, `delivered_m`, `delivery_gap`, `forecast_pay_vnd`, `actual_pay_vnd`, `forecast_error`, `forecast_topup_vnd` (the plan's forecast top-up) and `actual_topup_vnd` (the top-up of the approved run). Error 409 when the month has no approved plan.
 
 ### POST /api/exposure/sweep
 
@@ -283,7 +314,7 @@ Body: plan reference plus `s_new` (0 to 1) and `factors` (1 to 50 multipliers of
 
 ### GET /api/analytics
 
-Response: a list of `{"name", "title"}` for `Q10` (Tier-1 churn in the quarter ending this month), `Q15` (new creators who joined two months before this month), `X1` (recommender experiment), `X2` (traffic concentration), `X4` (viewing quality by device and app version), `X5` (payout by province of the approved run), `X6` (data freshness per source).
+Response: a list of `{"name", "title"}` for `Q10` (Tier-1 churn in the quarter ending this month), `Q15` (new creators who joined two months before this month), `X1` (recommender experiment), `X2` (traffic concentration), `X4` (viewing quality by device and app version), `X5` (payout by province name of the approved run), `X6` (data freshness per source for the events of the month, measured against the cut-off of the batch that loaded them).
 
 ### GET /api/analytics/{name}?month={month_key}
 

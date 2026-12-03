@@ -16,17 +16,17 @@ This document lists the known limitations of the current implementation. For eac
 
 **Limitation.** A protected creator's floor is 90% of the mean pay of the last three months. The mean dampens a surge month but does not remove it: after Tết, the floors of the following months still include the February pay.
 
-**Impact.** Top-ups remain. In the demonstration, the DSS pays about 141 million VND of top-up in February, 91 million in March, 393 million in April and 165 million in May (budget 5.0 bn VND). The April top-up is large because the plan lowered Tier 1 traffic: the Plan LP reports the forecast top-up but does not charge it to the budget. The top-up is cash not earned on views and reduces the rates of all other creators, because the total is fixed.
+**Impact.** Top-ups remain. In the demonstration, the DSS pays about 186 million VND of top-up in February, 455 million in March, 314 million in April and 92 million in May (budget 5.0 bn VND). The March top-up is the largest because the March plan lowered Tier 1 traffic by 16.4%: the Plan LP reports the forecast top-up (201 million VND) but does not charge it to the budget. The top-up is cash not earned on views and reduces the rates of all other creators, because the total is fixed.
 
 **Remedy.** Charge the forecast top-up to the Plan LP budget (per protected creator, u_i ≥ F_i − m_i · x_T1 / L_T1; tested and set aside because it makes the plan assign the remaining traffic to new creators), cap the total top-up (for example by the reserve carried in), or exclude months marked as seasonal from the mean, comparing the KPIs of the variants over the replayed history.
 
-### 1.3 The February plan is infeasible under the slide model
+### 1.3 New creators absorb the capacity that the bands cannot
 
-**Limitation.** The Plan LP's budget constraint prices next month's impressions at last month's pay per impression p_s. In a surge month the capacity forecast T is much larger than last month's traffic: for February, T = 1,621.0 million impressions against 1,245.1 million in January (+30%).
+**Limitation.** C1 allocates the whole capacity T, and NEW is the only segment without an upper band. Any capacity above the upper bands of the established tiers therefore goes to the new creators.
 
-**Impact.** No plan satisfies the budget at ψ = 0.8; a plan exists only for ψ ≤ about 0.64. The February plan stays a draft and February runs on organic traffic. This is the intended behaviour of the model as written on slide 9 and a discussion point: the Pay LP will lower the rates after the surge, but the Plan LP cannot anticipate it.
+**Impact.** In the Tết month the capacity forecast is about 30% above January's traffic; every established tier is at +20% and the new creators receive 278.9 million impressions, 120% more than in January, followed by a fall of about 50% in March. The exposure of new creators then follows the surge rather than the policy.
 
-**Remedy.** Anticipate the rate cut in the budget constraint, for example by scaling every p_s by Σ_s L_s / T (the cut that spends the same budget on the larger traffic); or drop the budget constraint in surge months and rely on the Pay LP to spend exactly the budget; or lower ψ for surge months by policy.
+**Remedy.** Let the upper bands of the established tiers grow with the capacity, for example u_s · L_s · T / Σ L, so that a surge is shared among all segments, and then give the new creators an upper band as well.
 
 ### 1.4 Plans swing to band edges
 
@@ -124,7 +124,7 @@ Because the lower band is relative to last month, a tier held at its lower band 
 
 ### 3.2 Simulator tier drift
 
-**Limitation.** The simulator does not keep the tier mix stationary: Tier 1 traffic grows by about 10% per month in the replayed history (from 490 million impressions in January to 693 million in May), driven by graduations of Tier 1 creators from NEW, promotions, and plans that place Tier 1 at the upper band edge.
+**Limitation.** The simulator does not keep the tier mix stationary: Tier 1 traffic grows by about 10% per month in the replayed history (from 490 million impressions in January to 707 million in May), driven by graduations of Tier 1 creators from NEW, promotions, and plans that place Tier 1 at the upper band edge.
 
 **Impact.** Month-to-month comparisons mix the effect of the policy with the drift of the world.
 

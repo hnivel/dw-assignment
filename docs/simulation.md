@@ -11,7 +11,7 @@ The simulation is sequential. Month `m` is simulated **after** month `m`'s plan 
 Two functions form the interface:
 
 - `seed(creators, start, months, prefix="")`: resets the six source databases and writes the world before its first month.
-- `simulate_month(month_key, plan=None, prefix="")`: writes everything that happens in the month; `plan` maps each segment to its planned impressions. It returns a summary per segment: active creators, organic and served impressions, organic and actual views, the traffic multipliers, and the total qualified views. The Recommender page displays this summary.
+- `simulate_month(month_key, plan=None, prefix="")`: writes everything that happens in the month; `plan` maps each segment to its planned impressions. It returns a summary per segment: active creators, organic and served impressions, organic and actual views, the traffic multipliers, the total qualified views, and the number of new creators who joined during the month. The application stores the summary in the table `month_simulation`, and the Recommender page displays it whenever the month is selected.
 
 The `prefix` lets the tests simulate into separate copies of the sources (for example `world_video_analytics`).
 
@@ -73,7 +73,7 @@ The defects are chosen so that every cleaning rule of the ETL ([data-management.
 
 Tết Nguyên Đán 2026 falls on 16 February. Between 10 and 25 February the daily views of every video are multiplied by a category factor: Entertainment 1.8, Music 1.5, General 1.3, Education and Technology 1.0. The integration test `test_tet_surge_lifts_entertainment_views` checks that the average daily views of Entertainment videos during the surge exceed 1.4 times those of 1 to 9 February.
 
-The surge is the source of the February conflict between the budget and the floors (slide 5): at January's rates February's views would cost 126.58% of the budget, and a uniform cut breaks the floors of 42 protected creators, whereas the DSS cuts mainly the Entertainment rate ([model-management.md](model-management.md) §7.4). The surge also raises the capacity forecast of February about 30% above January's impressions, which makes the February plan infeasible under the slide model.
+The surge is the source of the February conflict between the budget and the floors (slide 5): at January's rates February's views would cost 119.85% of the budget, and a uniform cut breaks the floors of 44 of the 131 protected creators, whereas the DSS cuts mainly the Entertainment and General rates ([model-management.md](model-management.md) §7.4). The surge also raises the capacity forecast of February about 30% above January's impressions; because the established tiers are limited by their upper bands, the February plan gives the remaining capacity to the new creators.
 
 ## 6. Plan response: a saturating curve
 
@@ -115,16 +115,16 @@ The bootstrap (2,000 creators, January to May 2026 replayed, default policy) pro
 | Month | Views (M) | Qualified views (M) | Impressions (M) | Watch time (M hours) | NEW share of impressions | Creators in the snapshot |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | January 2026 | 555.3 | 443.9 | 1,245.2 | 7.78 | 10.2% | 2,081 |
-| February 2026 | 727.8 | 582.0 | 1,615.2 | 10.13 | 8.6% | 2,181 |
-| March 2026 | 668.1 | 534.3 | 1,461.5 | 9.33 | 10.0% | 2,290 |
-| April 2026 | 677.7 | 541.9 | 1,551.3 | 9.54 | 11.9% | 2,410 |
-| May 2026 | 727.7 | 581.9 | 1,591.9 | 10.27 | 10.0% | 2,530 |
+| February 2026 | 688.6 | 550.7 | 1,621.0 | 9.58 | 17.2% | 2,181 |
+| March 2026 | 639.2 | 511.2 | 1,461.5 | 8.95 | 9.4% | 2,290 |
+| April 2026 | 694.2 | 555.0 | 1,551.3 | 9.78 | 9.3% | 2,410 |
+| May 2026 | 732.6 | 585.9 | 1,591.9 | 10.34 | 10.3% | 2,530 |
 
 These volumes are of the order of slide 3 (about 600 million plays and 1.5 billion feed impressions per month). Further calibration facts:
 
 - About 2% of gross qualified views are held for pending audits at each payout, and about 2.6% are removed as invalid traffic.
 - The number of creators grows by about 5% per month through joiners. Between 383 and 449 creators are NEW at each month start.
-- Tier 1 traffic grows by about 10% per month (Tier 1 impressions rise from 490 M in January to 693 M in May). Tier 1 creators graduating from NEW, promotions, and approved plans that place Tier 1 at the upper band edge all contribute; the simulator does not hold the tier mix stationary ([limitations.md](limitations.md)).
-- For June 2026, the open month, the baseline gives a NEW share of 10.0%, T = 1,664.3 M impressions and s_new_max = 31.1% at ψ = 0.8.
+- Tier 1 traffic grows by about 10% per month (Tier 1 impressions rise from 490 M in January to 707 M in May). Tier 1 creators graduating from NEW, promotions, and approved plans that place Tier 1 at the upper band edge all contribute; the simulator does not hold the tier mix stationary ([limitations.md](limitations.md)).
+- For June 2026, the open month, the baseline gives a NEW share of 10.3% in May, T = 1,664.3 M impressions and s_new_max = 31.4% at ψ = 0.8.
 
 One simulated month takes about 9 seconds and one ETL batch 3 to 4 seconds; the whole bootstrap takes about 75 seconds.

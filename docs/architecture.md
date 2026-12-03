@@ -53,7 +53,7 @@ The flow below follows one month `m` from the world to the user interface.
 3. **raw → stg → core.** The `stg_*` views standardize the rows; rows that cannot load go to `stg_rejected` and are retried by later batches. The core star schema is loaded in dependency order: calendar and category mapping, creator versions (SCD Type 2), videos, facts; touched months are rebuilt and swapped in as whole partitions.
 4. **core → mart (snapshot).** The Analyst freezes the month: `snapshot.create_snapshot(m)` runs Q1 and Q2 (payout inputs per creator and category, and per creator, with audits as known at τ and the frozen audit adjustments) and Q9 (the six-check quality gate), and records the snapshot in PostgreSQL.
 5. **mart → models.** The Analyst calculates payouts: `payout.create_runs` reads the snapshot's marts (Q3) and one policy version, and runs the Pay LP and the two baselines. For the next month, `exposure.create_plan` builds the segment baseline (Q12, Q13) from this month's approved run and the next month's capacity forecast, and runs the Plan LP.
-6. **models → stores.** Per-creator results, rates, KPIs and plan segments go to the warehouse (`dss_*` tables); the run and plan records, their statuses and the decision log go to PostgreSQL.
+6. **models → stores.** Per-creator results, rates, KPIs and plan segments go to the warehouse (`dss_*` tables); the run and plan records, their statuses and the decision log go to PostgreSQL, as does the summary of each simulated month (`month_simulation`).
 7. **stores → user interface.** The API serves comparisons (Q5, Q6), explanations (Q7), the plan baseline and plans (Q13), plan against actual (Q14), insights (Q10, Q15, X1 to X6), run registries and the decision log.
 8. **Approval and payment back to the sources.** When the Approver approves a run, the settlement ledger is written in the warehouse. When Finance pays it, the payslips are written into the Finance source database (`finance.creator_payout`); the next ETL batch brings them back as `fact_finance_payout_month`, which provides next month's "last month's pay" and floors.
 
@@ -77,9 +77,9 @@ The sources use both PostgreSQL and MySQL on purpose: the heterogeneity of the s
 
 | Step | When | Who | What happens | Pages |
 | --- | --- | --- | --- | --- |
-| 1. Plan | Before the month | Analyst prepares; Approver approves | Adjust and save the policy (ψ, s_new, fund, floor and payout rules) as a new version; calculate the plan; study the trade-off curves and ask the goal-seeking questions; submit the plan; the Approver approves one plan for the month | Plan |
-| 2. Recommender | During the month | Analyst (demonstration) | The recommender serves each segment the approved impressions; in the demonstration, "Run the month" simulates the month and writes it to the sources. Without an approved plan the month runs on organic traffic. | Recommender |
-| 3. Pay | After month close | Analyst prepares; Approver approves; Finance pays | Load the month from the sources; freeze it and run the quality gate; calculate the three payout scenarios; compare them and explain individual payouts; submit the recommended run; the Approver approves it; Finance pays from the approved file | Pay: Month data, Payouts |
+| 1. Plan | Before the month | Analyst prepares; Approver approves | Adjust the Plan settings of the policy (ψ, bands, d_min, fund, floor), try them and save them as a new version; calculate the plan; study the trade-off curves; submit the plan; the Approver approves one plan for the month | Plan |
+| 2. Recommender | During the month | Analyst (demonstration) | The recommender serves each segment the approved impressions; in the demonstration, "Run the month" simulates the month, writes it to the sources and stores its summary. Without an approved plan the month runs on organic traffic. | Recommender |
+| 3. Pay | After month close | Analyst prepares; Approver approves; Finance pays | Load the month from the sources; freeze it and run the quality gate; calculate the three payout scenarios; compare them and explain individual payouts; ask the goal-seeking questions and try Pay settings (payout rules, category priorities, fund, floor) before saving them as a new policy version; submit the recommended run; the Approver approves it; Finance pays from the approved file | Pay: Month data, Payouts |
 | 4. Review | After payment | Everyone | Compare planned with delivered impressions and forecast with actual pay per segment; read the insights; recalibrate the next plan | Review |
 
 The **Models** page is available at any time: the model base and directory, the policy versions of the month, the run registry with reproduction, and the decision log.
@@ -96,14 +96,15 @@ The three users of slide 14 are demo users without passwords; the user interface
 | Save a policy version | Yes | No | No |
 | Calculate a plan | Yes | No | No |
 | Run the month (simulate) | Yes | No | No |
+| Try Pay or Plan settings without storing them (trial) | Yes | No | No |
 | Load a month (ETL), freeze a month (snapshot) | Yes | No | No |
 | Calculate payouts | Yes | No | No |
 | Submit a plan or a run | Only the user who created it | | |
-| Approve or reject a plan or a run | No | Yes, if not its creator | No |
+| Approve or reject (with a reason) a plan or a run | No | Yes, if not its creator | No |
 | Save a new version of the business limits of the quality gate | No | Yes | Yes |
 | Pay an approved run | No | No | Yes |
 
-Additional rules: an infeasible plan or run cannot be approved; a payout run can be approved only when its snapshot passed the quality gate; at most one plan and one payout run per month can be approved (database constraint); only an approved run can be paid or exported. Every status change is recorded in the decision log.
+Additional rules: an infeasible plan or run cannot be approved; a payout run can be approved only when its snapshot passed the quality gate; at most one plan and one payout run per month can be approved (database constraint); only an approved run can be paid or exported. A paid month is closed: the API refuses with 409 to simulate, load, freeze, save a policy version, calculate runs or plans, or run trials for it. Every status change is recorded in the decision log, with the reason of a rejection.
 
 ## 8. Deployment
 
