@@ -105,7 +105,7 @@
                 \text{s.t. } & \textstyle\sum_s x_s = T && \text{C1 traffic} \\
                 & x_{\mathrm{NEW}} \ge d_{\min}\, N_{\mathrm{NEW}} && \text{C2 opportunity} \\
                 & \max(\psi_s L_s, \sigma_s T) \le x_s \le \upsilon_s L_s && \text{C3 stability} \\
-                & \textstyle\sum_s p_s x_s \le B_t && \text{C4 budget} \\
+                & \textstyle\sum_s p_s \tfrac{\sum L}{T} x_s \le B_t && \text{C4 budget} \\
                 & x_s \ge 0, \quad s \in \{\mathrm{NEW}, T1, T2, T3\}
             \end{align*}
         \end{column}
