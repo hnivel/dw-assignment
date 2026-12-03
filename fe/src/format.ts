@@ -23,7 +23,7 @@ const LABELS: Record<string, [string, Kind]> = {
   device_type: ['Device', 'text'], app_minor_version: ['App version', 'text'], plays: ['Plays', 'int'],
   avg_completion: ['Avg. completion', 'share'], qualified_share: ['Plays over 5 s', 'share'],
   province_code: ['Province', 'text'], total_payout_vnd: ['Total payout (VND)', 'vnd'], median_payout_vnd: ['Median payout (VND)', 'vnd'],
-  source: ['Source', 'text'], p95_delay_hours: ['Arrival delay, 95th percentile (hours)', 'num'],
+  source: ['Source', 'text'], p95_delay_hours: ['Delay until loaded, 95th percentile (hours)', 'num'],
 }
 
 export const SEGMENTS: Record<string, string> = { NEW: 'New creators', T1: 'Tier 1', T2: 'Tier 2', T3: 'Tier 3' }
@@ -78,12 +78,15 @@ export const monthName = (monthKey: number) =>
 
 export type PolicyField = { key: string; title: string; percent?: boolean; step: number; min?: number; max?: number }
 
-export const PLAN_POLICY: PolicyField[] = [
+export const BUDGET_POLICY: PolicyField[] = [
   { key: 'fund_vnd', title: 'Monthly fund (VND)', step: 100_000_000 },
   { key: 'reserve_ratio', title: 'Held back for late fraud', percent: true, step: 1 },
   { key: 'floor_ratio', title: 'Protected creators keep at least', percent: true, step: 1 },
-  { key: 'd_min', title: 'Impressions per new creator (d_min)', step: 50_000 },
 ]
+
+export const D_MIN: PolicyField = { key: 'd_min', title: 'Impressions per new creator (d_min)', step: 50_000 }
+
+export const PLAN_POLICY: PolicyField[] = [...BUDGET_POLICY, D_MIN]
 
 export const TIERS = ['T1', 'T2', 'T3']
 
@@ -106,13 +109,50 @@ export const PAYOUT_RULES: PolicyField[] = [
   { key: 'topup_tolerance', title: 'Extra top-up allowed to keep rates steady', percent: true, step: 1 },
 ]
 
-export const formatPolicy = (field: PolicyField, value: unknown) => format(value, field.percent ? 'share' : 'num')
+export const policyToForm = (policy: Record<string, unknown>, fields: PolicyField[]) =>
+  Object.fromEntries(fields.map((f) => [f.key, Number(policy[f.key]) * (f.percent ? 100 : 1)]))
+
+export const formToPolicy = (values: Record<string, number>, fields: PolicyField[]) =>
+  Object.fromEntries(fields.map((f) => [f.key, values[f.key] / (f.percent ? 100 : 1)]))
 
 export type CategoryRule = { category: string; reference: string; ratio: number }
+
+export const POLICY_FIELDS = [...PLAN_POLICY, ...TIER_BANDS, ...PAYOUT_RULES]
+export const PLAN_TRIAL_KEYS = [...PLAN_POLICY, ...TIER_BANDS].map((f) => f.key)
+export const PAY_TRIAL_KEYS = [...BUDGET_POLICY, ...PAYOUT_RULES].map((f) => f.key).concat('category_rules')
+
+type PolicyForm = Record<string, number> & { category_rules?: CategoryRule[] }
+
+export const policyFormValues = (policy: Record<string, unknown>) =>
+  ({ ...policyToForm(policy, POLICY_FIELDS), category_rules: (policy.category_rules ?? []) as CategoryRule[] })
+
+export const formValuesToPolicy = (values: PolicyForm): Record<string, unknown> => ({
+  ...formToPolicy(values, POLICY_FIELDS),
+  category_rules: (values.category_rules ?? []).map(({ category, reference, ratio }) => ({ category, reference, ratio: Number(ratio) })),
+})
+
+// A trial endpoint accepts only its own model's fields, so the overrides are the accepted fields edited in the form.
+export function trialOverrides(values: PolicyForm, policy: Record<string, unknown>, keys: string[]) {
+  const edited = formValuesToPolicy(values)
+  const base = formValuesToPolicy(policyFormValues(policy) as PolicyForm)
+  return Object.fromEntries(keys.filter((k) => JSON.stringify(edited[k]) !== JSON.stringify(base[k])).map((k) => [k, edited[k]]))
+}
 
 export const formatCategoryRules = (rules: unknown) => {
   const list = (rules ?? []) as CategoryRule[]
   return list.length
     ? list.map((r) => `${CATEGORIES[r.category] ?? r.category} ≥ ${Number(r.ratio)} × ${CATEGORIES[r.reference] ?? r.reference}`).join('; ')
     : 'None'
+}
+
+export const USER_NAMES: Record<string, string> = { analyst: 'Lan (Analyst)', approver: 'Minh (Approver)', finance: 'Hoa (Finance)' }
+export const userName = (id: unknown) => (id == null || id === '' ? '-' : USER_NAMES[String(id)] ?? String(id))
+
+export const CHECK_LABELS: Record<string, string> = {
+  DQ_NO_CREATOR: 'Events whose creator is not known yet',
+  DQ_LAYERS: 'View counts agree between loading layers',
+  DQ_UNMAPPED: 'Views on videos without a known category',
+  DQ_BUDGET: 'The fund for the month is set and reasonable',
+  DQ_PENDING: 'Views still waiting for fraud checks',
+  DQ_RUN_DUPLICATE: 'Duplicate lines in stored payout calculations, all months',
 }

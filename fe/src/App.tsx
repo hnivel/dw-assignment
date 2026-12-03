@@ -8,6 +8,7 @@ import { DataTab } from './tabs/DataTab'
 import { PayoutTab } from './tabs/PayoutTab'
 import { ReviewTab } from './tabs/ReviewTab'
 import { ModelsTab } from './tabs/ModelsTab'
+import { MonthStatusContext } from './ui'
 import type { MonthStatus, TabProps } from './tabs/types'
 
 type Page = { key: string; title: string; Page: ComponentType<TabProps> }
@@ -31,6 +32,8 @@ const CHIPS: [keyof MonthStatus, string][] = [
   ['plan_approved', 'Plan approved'], ['simulated', 'Month run'], ['loaded', 'Data loaded'],
   ['payout_approved', 'Payout approved'], ['paid', 'Paid'],
 ]
+
+const monthMark = (m: MonthStatus) => (m.paid ? 'Paid' : m.payout_approved ? 'Payout approved' : 'Open')
 
 const ROLE: Record<string, string> = { ANALYST: 'Analyst', APPROVER: 'Approver', FINANCE: 'Finance' }
 
@@ -102,7 +105,12 @@ export default function App() {
         <header className="topbar">
           <div className="group">
             <Select variant="borderless" style={{ width: 170, fontWeight: 500, fontSize: 15 }} value={month} onChange={setMonth}
-              options={months.map((m) => ({ value: m.month_key, label: monthName(m.month_key) }))} />
+              popupMatchSelectWidth={260} optionLabelProp="title"
+              options={months.map((m) => ({ value: m.month_key, title: monthName(m.month_key), label: (
+                <span style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  {monthName(m.month_key)}<span className={`chip ${m.paid ? 'done' : ''}`}>{monthMark(m)}</span>
+                </span>
+              ) }))} />
             {status && (
               <div className="chips">
                 {CHIPS.map(([key, title]) => <span key={key} className={`chip ${status[key] ? 'done' : ''}`}>{title}</span>)}
@@ -116,7 +124,9 @@ export default function App() {
           </div>
         </header>
         <main className="page" key={`${page.key}-${month}-${user}`}>
-          {month && status && <page.Page month={month} version={version} refresh={refresh} user={user} status={status} />}
+          <MonthStatusContext.Provider value={status}>
+            {month && status && <page.Page month={month} version={version} refresh={refresh} user={user} status={status} />}
+          </MonthStatusContext.Provider>
         </main>
       </div>
     </div>

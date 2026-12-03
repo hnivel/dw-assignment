@@ -13,8 +13,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!response.ok) {
-    const detail = await response.json().catch(() => ({ detail: response.statusText }))
-    throw new Error(typeof detail.detail === 'string' ? detail.detail : 'The request was not accepted')
+    const { detail } = await response.json().catch(() => ({ detail: response.statusText }))
+    throw new Error(typeof detail === 'string' ? detail
+      : Array.isArray(detail) ? detail.map((d: { loc: unknown[]; msg: string }) => `${d.loc.filter((p) => p !== 'body').join('.')}: ${d.msg}`).join('; ')
+      : 'The request was not accepted')
   }
   return response.json() as Promise<T>
 }
@@ -24,6 +26,6 @@ export const api = {
   post: <T = Row>(path: string, body: unknown = {}) => request<T>('POST', path, body),
 }
 
-export const decide = (kind: 'runs' | 'plans', id: unknown, action: 'submit' | 'approve' | 'reject') =>
-  api.post(`/api/decisions/${kind}/${id}/${action}`, { comment: '' })
+export const decide = (kind: 'runs' | 'plans', id: unknown, action: 'submit' | 'approve' | 'reject', comment = '') =>
+  api.post(`/api/decisions/${kind}/${id}/${action}`, { comment })
 

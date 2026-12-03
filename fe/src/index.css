@@ -95,7 +95,7 @@ body {
 .section:nth-child(3) { animation-delay: 0.08s; }
 .section:nth-child(4) { animation-delay: 0.12s; }
 .section-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap;
   padding: 18px 24px 14px;
 }
 .section-head h2 { margin: 0; font-family: var(--serif); font-size: 19px; font-weight: 500; letter-spacing: -0.01em; }
@@ -103,14 +103,15 @@ body {
 .section-body { padding: 4px 24px 22px; }
 .section-body.flush { padding: 0 8px 8px; }
 
-.grid-2 { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; margin-bottom: 24px; }
-.grid-even { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-bottom: 24px; }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; margin-bottom: 24px; align-items: start; }
+.grid-even { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-bottom: 24px; align-items: start; }
 .grid-2 > .section, .grid-even > .section { margin-bottom: 0; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* KPI strip */
 .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+.kpis:has(> .kpi:nth-child(6):last-child) { grid-template-columns: repeat(3, 1fr); }
 .kpi { padding: 18px 20px; background: var(--surface); border: 1px solid var(--rule); border-radius: 12px; animation: rise 0.4s ease both; }
 .kpi .k-label { font-size: 13px; color: var(--muted); }
 .kpi .k-value { font-family: var(--serif); font-size: 28px; font-weight: 500; margin-top: 6px; letter-spacing: -0.01em;
@@ -160,12 +161,19 @@ body {
   font-weight: 500; font-size: 12px; color: var(--muted); background: transparent; border-bottom: 1px solid var(--rule);
 }
 .ant-table-wrapper .ant-table-thead > tr > th::before { display: none; }
+/* Headers wrap so that wide tables fit their card instead of scrolling sideways. */
+.ant-table-wrapper .ant-table-thead > tr > th { white-space: normal; line-height: 1.35; }
+.table-wide .ant-table-thead > tr > th, .table-wide .ant-table-tbody > tr > td { white-space: nowrap; }
 .ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: #F0EEE6; }
 .ant-table-wrapper .ant-table-tbody > tr:last-child > td { border-bottom: 0; }
 .ant-table-wrapper .ant-table-tbody > tr.row-clickable { cursor: pointer; }
 .ant-form-item .ant-form-item-label > label { font-size: 13px; color: var(--ink-soft); }
 .ant-collapse-ghost > .ant-collapse-item > .ant-collapse-header { padding-left: 0; color: var(--muted); }
 
+.policy-editor { display: grid; grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); gap: 32px; }
+.policy-group + .policy-group { margin-top: 16px; }
+.policy-group h3 { margin: 0; font-family: var(--serif); font-size: 16px; font-weight: 500; }
+.policy-group > .sub { color: var(--muted); font-size: 13px; margin: 2px 0 10px; }
 .band-table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; }
 .band-table th { font-weight: 500; font-size: 12px; color: var(--muted, #6B6A65); text-align: left; padding: 0 8px 6px 0; }
 .band-table td { padding: 0 8px 0 0; vertical-align: top; }

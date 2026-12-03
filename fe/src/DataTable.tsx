@@ -12,9 +12,11 @@ type Props = {
   onRowClick?: (row: Row) => void
   pageSize?: number
   empty?: string
+  /** Keep cells on one line and scroll sideways; for registries with many columns. */
+  wide?: boolean
 }
 
-export function DataTable({ rows, columns, onRowClick, pageSize = 12, empty = 'Nothing yet' }: Props) {
+export function DataTable({ rows, columns, onRowClick, pageSize = 12, empty = 'Nothing yet', wide = false }: Props) {
   const cols: ColumnsType<Row> = columns.map((c) => {
     const spec = typeof c === 'string' ? { key: c } : c
     const kind = spec.kind ?? kindOf(spec.key)
@@ -35,7 +37,8 @@ export function DataTable({ rows, columns, onRowClick, pageSize = 12, empty = 'N
       columns={cols}
       locale={{ emptyText: <span className="muted">{empty}</span> }}
       pagination={rows.length > pageSize ? { pageSize, showSizeChanger: false } : false}
-      scroll={{ x: 'max-content' }}
+      scroll={wide ? { x: 'max-content' } : undefined}
+      className={wide ? 'table-wide' : undefined}
       rowClassName={onRowClick ? 'row-clickable' : undefined}
       onRow={onRowClick ? (row) => ({ onClick: () => onRowClick(row) }) : undefined}
     />
