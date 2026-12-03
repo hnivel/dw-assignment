@@ -41,7 +41,7 @@ The current user is chosen in the top right corner ("Signed in as"). The choice 
 
 | Figure | Meaning |
 | --- | --- |
-| Traffic this month | T: the impressions Content Distribution forecasts for the whole feed this month, in millions, with last month's total and the change |
+| Traffic this month | T: the impressions Content Distribution forecasts for the whole feed this month, in millions, with last month's total and the change. The Analyst can type another T (for example to show a holiday surge); the curves, Try and Calculate plan then use it, the plan stores it, and *Use forecast* restores the forecast |
 | Budget B | The budget of the month, with its calculation: fund × (1 − reserve) + the reserve carried in from last month. The budget constraint of the Plan LP and the budget curve depend on it. |
 | Most new creators can get | s_new_max = 1 − Σ max(ψ_s × last month's impressions of tier s, σ_s × T) / T over Tier 1, 2 and 3: the largest share of impressions new creators can receive while every established tier keeps its minimum traffic. A minimum share above this cannot be planned. |
 | Minimum share for new creators | s_new = d_min × number of new creators at month start / T, with the share new creators received last month |

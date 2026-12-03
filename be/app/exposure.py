@@ -18,9 +18,9 @@ class PlanError(Exception):
     pass
 
 
-def baseline(month_key: int) -> list[dict]:
-    """L, w, p per segment of the month before month_key, with T of month_key (Q13); builds the segment mart of
-    the base month from its approved run (Q12) when missing."""
+def baseline(month_key: int, total: float | None = None) -> list[dict]:
+    """L, w, p per segment of the month before month_key, with T of month_key (Q13) unless an override `total`
+    is given; builds the segment mart of the base month from its approved run (Q12) when missing."""
     ch = warehouse()
     base_month = months.previous(month_key)
     exists = ch.query("SELECT count() FROM mart_segment_month FINAL WHERE month_key = {m:UInt32}",
@@ -36,7 +36,7 @@ def baseline(month_key: int) -> list[dict]:
                                  "plan_ids": []})[0]
     if not base or not base[0]["total_impressions_m"]:
         raise PlanError(f"Month {month_key} has no baseline or no capacity forecast")
-    return base
+    return [r | {"total_impressions_m": total} for r in base] if total else base
 
 
 def tier_bands(policy: dict) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
@@ -46,10 +46,10 @@ def tier_bands(policy: dict) -> tuple[dict[str, float], dict[str, float], dict[s
     return per_tier("psi"), per_tier("upper_band"), per_tier("min_share")
 
 
-def baseline_with_limit(month_key: int, policy_id: str, policy_version: int) -> list[dict]:
+def baseline_with_limit(month_key: int, policy_id: str, policy_version: int, total: float | None = None) -> list[dict]:
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
-    base = baseline(month_key)
+    base = baseline(month_key, total)
     inputs = _plan_inputs(base, policy, protected=[], budget_vnd=0.0)
     limit = new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share)
     n_new = new_creator_count(month_key)
@@ -83,8 +83,8 @@ def _plan_inputs(base: list[dict], policy: dict, protected: list[tuple[str, floa
     )
 
 
-def _inputs(month_key: int, policy: dict) -> tuple[PlanInputs, list[dict]]:
-    base = baseline(month_key)
+def _inputs(month_key: int, policy: dict, total: float | None = None) -> tuple[PlanInputs, list[dict]]:
+    base = baseline(month_key, total)
     last = {r["segment_code"]: float(r["last_impressions_m"]) for r in base}
     with app_db() as conn:
         base_run = approved_run_id(conn, months.previous(month_key))
@@ -97,10 +97,11 @@ def _inputs(month_key: int, policy: dict) -> tuple[PlanInputs, list[dict]]:
     return _plan_inputs(base, policy, protected, float(policy["distributable_vnd"]) + reserve_in), base
 
 
-def create_plan(month_key: int, policy_id: str, policy_version: int, user_id: str) -> dict:
+def create_plan(month_key: int, policy_id: str, policy_version: int, user_id: str,
+                total: float | None = None) -> dict:
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
-    inputs, base = _inputs(month_key, policy)
+    inputs, base = _inputs(month_key, policy, total)
     n_new = new_creator_count(month_key)
     s_new = new_share_from_dose(float(policy["d_min"]), n_new, inputs.total)
     s_new_max = new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share)
@@ -153,18 +154,18 @@ def _dec(value: float) -> Decimal:
 
 
 def what_if(month_key: int, policy_id: str, policy_version: int, s_new_values: list[float],
-            psi_values: list[float | None]) -> list[dict]:
+            psi_values: list[float | None], total: float | None = None) -> list[dict]:
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
-    return sweep(_inputs(month_key, policy)[0], s_new_values, psi_values)
+    return sweep(_inputs(month_key, policy, total)[0], s_new_values, psi_values)
 
 
 def budget_sensitivity(month_key: int, policy_id: str, policy_version: int, s_new: float,
-                       factors: list[float]) -> list[dict]:
+                       factors: list[float], total: float | None = None) -> list[dict]:
     """Optimal watch time when the budget B_t is scaled by each factor; budgets reported in VND."""
     with app_db() as conn:
         policy = _policy(conn, policy_id, policy_version)
-    inputs = _inputs(month_key, policy)[0]
+    inputs = _inputs(month_key, policy, total)[0]
     rows = budget_sweep(inputs, s_new, [inputs.budget * f for f in factors])
     return [r | {"budget_vnd": r["budget"] * MILLION, "factor": f} for r, f in zip(rows, factors)]
 

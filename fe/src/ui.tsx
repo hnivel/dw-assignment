@@ -18,7 +18,7 @@ export function Section({ title, sub, extra, flush, children }: {
   )
 }
 
-export type Kpi = { label: string; value: string; note?: string; tone?: 'good' | 'bad' | 'warn' }
+export type Kpi = { label: string; value: string; note?: ReactNode; tone?: 'good' | 'bad' | 'warn' }
 
 export function KpiStrip({ items }: { items: Kpi[] }) {
   return (

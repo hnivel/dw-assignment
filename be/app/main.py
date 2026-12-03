@@ -4,7 +4,7 @@ from typing import Literal
 import io
 from datetime import timedelta
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, ValidationError
@@ -482,20 +482,24 @@ def _plan_error(func, *args):
 
 
 @app.get("/api/exposure/{month_key}/baseline")
-def exposure_baseline(month_key: int, policy_id: str, policy_version: int):
-    return _plan_error(baseline_with_limit, month_key, policy_id, policy_version)
+def exposure_baseline(month_key: int, policy_id: str, policy_version: int,
+                      total_impressions_m: float | None = Query(None, gt=0)):
+    return _plan_error(baseline_with_limit, month_key, policy_id, policy_version, total_impressions_m)
 
 
 class PlanIn(BaseModel):
     month_key: int
     policy_id: str
     policy_version: int
+    # Overrides the capacity forecast T (million impressions) for this calculation.
+    total_impressions_m: float | None = Field(None, gt=0)
 
 
 @app.post("/api/exposure/plans")
 def post_plan(body: PlanIn, user: dict = Depends(require_analyst)):
     _require_open(body.month_key)
-    return _plan_error(create_plan, body.month_key, body.policy_id, body.policy_version, user["user_id"])
+    return _plan_error(create_plan, body.month_key, body.policy_id, body.policy_version, user["user_id"],
+                       body.total_impressions_m)
 
 
 class PlanTrialIn(PlanIn):
@@ -506,7 +510,7 @@ class PlanTrialIn(PlanIn):
 def post_plan_trial(body: PlanTrialIn, user: dict = Depends(require_analyst)):
     _require_open(body.month_key)
     policy = _trial_policy(body.policy_id, body.policy_version, body.overrides, PLAN_FIELDS)
-    inputs = _plan_error(plan_inputs, body.month_key, policy)[0]
+    inputs = _plan_error(plan_inputs, body.month_key, policy, body.total_impressions_m)[0]
     s_new = new_share_from_dose(float(policy["d_min"]), new_creator_count(body.month_key), inputs.total)
     return sweep(inputs, [s_new], [None])[0] | {
         "s_new_max": new_share_max(inputs.last, inputs.total, inputs.psi, inputs.min_share),
@@ -530,7 +534,8 @@ class SweepIn(PlanIn):
 
 @app.post("/api/exposure/sweep")
 def post_sweep(body: SweepIn):
-    return _plan_error(what_if, body.month_key, body.policy_id, body.policy_version, body.s_new_values, body.psi_values)
+    return _plan_error(what_if, body.month_key, body.policy_id, body.policy_version, body.s_new_values, body.psi_values,
+                       body.total_impressions_m)
 
 
 class BudgetSweepIn(PlanIn):
@@ -540,7 +545,8 @@ class BudgetSweepIn(PlanIn):
 
 @app.post("/api/exposure/budget-sweep")
 def post_budget_sweep(body: BudgetSweepIn):
-    return _plan_error(budget_sensitivity, body.month_key, body.policy_id, body.policy_version, body.s_new, body.factors)
+    return _plan_error(budget_sensitivity, body.month_key, body.policy_id, body.policy_version, body.s_new, body.factors,
+                       body.total_impressions_m)
 
 
 ANALYSES = {

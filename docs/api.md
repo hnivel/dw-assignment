@@ -270,6 +270,8 @@ Approving a payout run also writes its settlement ledger in the warehouse.
 
 The model base and directory: a list of four objects (`Pay LP`, `B1 keep rates`, `B2 uniform scaling`, `Plan LP`), each with `name`, `slide`, `used_in`, `decisions`, `objective`, `constraints`, `inputs`, `parameters`, `outputs`, and for the Plan LP `model_management` (the questions it answers).
 
+The baseline, both sweeps, `POST /api/exposure/plans` and `POST /api/trials/plan` accept an optional `total_impressions_m` (> 0) that replaces the capacity forecast T for that calculation; a stored plan keeps the T it used.
+
 ### GET /api/exposure/{month_key}/baseline?policy_id=POL-202606&policy_version=1
 
 Plan inputs (Q13): one row per segment of the previous month with `segment_code`, `last_impressions_m` (L_s), `watch_s_per_impression` (w_s), `pay_vnd_per_impression` (p_s), `total_impressions_m` (T of `month_key`) `s_new_max` under the per-tier bands and share floors of the given policy version, `new_creators` (N_NEW at month start) and the derived `s_new` = d_min × N_NEW / T. The segment mart of the previous month is built on first use from that month's approved run. Error 409 when the previous month has no approved run or the month has no capacity forecast.

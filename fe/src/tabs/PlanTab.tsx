@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { App, Button, Form, Select, Space } from 'antd'
+import { App, Button, Form, InputNumber, Select, Space } from 'antd'
 import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Row } from '../api'
 import { DataTable } from '../DataTable'
@@ -68,6 +68,9 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
   const [sweep, setSweep] = useState<Outcome[]>([])
   const [budgetCurve, setBudgetCurve] = useState<Row[]>([])
   const [trial, setTrial] = useState<Trial>()
+  // Capacity T override in million impressions for a demonstration; undefined uses the forecast.
+  const [capacity, setCapacity] = useState<number>()
+  const [forecastTotal, setForecastTotal] = useState<number>()
   const trying = useAction(() => undefined, message)
 
   useEffect(() => {
@@ -77,18 +80,21 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
     })
     api.get<Plans>(`/api/exposure/${month}/plans`).then(setPlans)
   }, [month, version])
+  useEffect(() => setCapacity(undefined), [month])
 
   const policy = policies.find((p) => Number(p.version) === policyVersion)
-  const planKey = policy && { month_key: month, policy_id: policy.policy_id, policy_version: policy.version }
+  const planKey = policy && { month_key: month, policy_id: policy.policy_id, policy_version: policy.version, total_impressions_m: capacity }
 
   useEffect(() => {
     if (!policy) return
     form.setFieldsValue(policyFormValues(policy))
     setTrial(undefined)
-    const key = { month_key: month, policy_id: policy.policy_id, policy_version: policy.version }
-    api.get(`/api/exposure/${month}/baseline?policy_id=${policy.policy_id}&policy_version=${policy.version}`)
+    const key = { month_key: month, policy_id: policy.policy_id, policy_version: policy.version, total_impressions_m: capacity }
+    api.get(`/api/exposure/${month}/baseline?policy_id=${policy.policy_id}&policy_version=${policy.version}`
+      + (capacity ? `&total_impressions_m=${capacity}` : ''))
       .then((rows) => {
         setBaseline(rows.sort(bySegment)); setBaselineError(undefined)
+        if (!capacity) setForecastTotal(Number(rows[0]?.total_impressions_m))
         const derivedShare = Number(rows[0]?.s_new)
         api.post<Row[]>('/api/exposure/budget-sweep', { ...key, s_new: derivedShare, factors: BUDGET_FACTORS })
           .then(setBudgetCurve).catch(() => setBudgetCurve([]))
@@ -96,7 +102,7 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
       .catch((error) => { setBaseline([]); setBaselineError(error.message) })
     api.post<Outcome[]>('/api/exposure/sweep', { ...key, s_new_values: SWEEP_SHARES, psi_values: [null] })
       .then(setSweep).catch(() => setSweep([]))
-  }, [policy, month, form])
+  }, [policy, month, form, capacity])
 
   // The approver opens on the plan waiting for a decision; everyone else on the approved plan.
   const plan = plans.plans.find((p) => p.plan_id === selectedPlan) ?? plans.plans.find((p) => p.status === 'APPROVED')
@@ -176,7 +182,17 @@ export function PlanTab({ month, version, refresh, user, status }: TabProps) {
 
       <KpiStrip items={[
         { label: 'Traffic this month', value: format(total, 'million'),
-          note: `Impressions forecast for the whole feed; last month ${format(lastTotal, 'million')} (${format(total / lastTotal - 1, 'change')})` },
+          note: <>
+            {capacity ? `Set by hand; forecast ${format(forecastTotal, 'million')}` : 'Impressions forecast for the whole feed'};
+            last month {format(lastTotal, 'million')} ({format(total / lastTotal - 1, 'change')})
+            {isAnalyst && <Space size={6} style={{ marginTop: 6, display: 'flex' }}>
+              <InputNumber size="small" min={1} step={10} precision={1} addonAfter="M" style={{ width: 150 }}
+                key={`${month}-${capacity ?? forecastTotal}`} defaultValue={capacity ?? forecastTotal}
+                onBlur={(e) => { const v = Number(e.target.value.replace(/,/g, '')); if (v > 0 && v !== total) setCapacity(v) }}
+                onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />
+              {capacity && <Button size="small" type="link" onClick={() => setCapacity(undefined)}>Use forecast</Button>}
+            </Space>}
+          </> },
         { label: 'Budget B', value: format(budget, 'vndShort'),
           note: policy && currentBudget && `Fund ${format(policy.fund_vnd, 'vndShort')} × (1 − ${format(policy.reserve_ratio, 'share')} reserve) + ${format(reserveIn, 'vndShort')} reserve carried in` },
         { label: 'Most new creators can get', value: format(limit, 'share'), note: 'Hard limit under the tier floors of the policy' },

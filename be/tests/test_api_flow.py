@@ -185,6 +185,11 @@ def test_trials_are_not_stored(api, policy):
     assert plan_trial["watch_time"] * 1e6 == pytest.approx(float(stored_plan["watch_time_s"]))
     assert plan_trial["s_new_max"] == pytest.approx(float(stored_plan["s_new_max"]))
     assert plan_trial["budget_vnd"] == pytest.approx(float(stored_plan["distributable_vnd"]))
+    capacity = 1.1 * float(stored_plan["total_impressions_m"])
+    more_traffic = api.post("/api/trials/plan", json=ref | {"total_impressions_m": capacity}, headers=ANALYST).json()
+    assert sum(more_traffic["impressions"].values()) == pytest.approx(capacity)
+    baseline = api.get(f"/api/exposure/{MONTH}/baseline", params={**ref, "total_impressions_m": capacity}).json()
+    assert float(baseline[0]["total_impressions_m"]) == pytest.approx(capacity)
     assert stored_rows() == before
 
     for user in (APPROVER, FINANCE):
