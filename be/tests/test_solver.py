@@ -187,3 +187,29 @@ def test_plan_lp_share_floor_above_upper_band_is_infeasible():
         total=10, budget=45, s_new=0.10, psi={"T1": 0.8, "T2": 0.8}, upper=UPPER, min_share={"T1": 0.0, "T2": 0.40},
     )
     assert solution.status == "INFEASIBLE"
+
+
+JUNE_LAST = {"NEW": 164.50, "T1": 684.64, "T2": 534.60, "T3": 208.13}
+JUNE_TIERS = {"T1": 0.8, "T2": 0.8, "T3": 0.8}
+
+
+def test_plan_lp_extra_capacity_is_priced_at_the_rates_the_pay_lp_will_need():
+    # Capacity 4.55% above last month: at last month's rates the plan would overspend 5,000 M VND,
+    # but the Pay LP lowers every rate by sum(L) / T, so the extra impressions cost nothing extra.
+    solution = solve_plan(
+        last=JUNE_LAST,
+        watch={"NEW": 10.77, "T1": 28.65, "T2": 21.91, "T3": 18.08},
+        pay={"NEW": 1.401, "T1": 3.751, "T2": 2.896, "T3": 2.373},
+        total=1664.26, budget=5000.0, s_new=0.1024, psi=JUNE_TIERS,
+        upper={"T1": 1.2, "T2": 1.2, "T3": 1.2}, min_share={"T1": 0.0, "T2": 0.0, "T3": 0.0},
+    )
+    assert solution.status == "OPTIMAL"
+    assert solution.impressions["NEW"] == pytest.approx(0.1024 * 1664.26)
+    assert solution.impressions["T1"] == pytest.approx(1.2 * JUNE_LAST["T1"])
+    assert solution.impressions["T3"] == pytest.approx(0.8 * JUNE_LAST["T3"])
+
+
+def test_forecast_topup_uses_the_rates_scaled_for_extra_capacity():
+    last = {"T1": 6.0, "T2": 3.0, "NEW": 1.0}
+    topup = forecast_topup({"T1": 6.0, "T2": 3.0, "NEW": 2.0}, last, [("T1", 30.0, 28.0)], total=11.0)
+    assert topup == pytest.approx(28.0 - 30.0 * 10 / 11)

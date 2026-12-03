@@ -119,7 +119,8 @@ def solve_plan(last: dict[str, float], watch: dict[str, float], pay: dict[str, f
                min_share: dict[str, float]) -> PlanSolution:
     """Plan LP (slide 9). Decision x_s, impressions per segment s.
 
-    last: L_s, watch: w_s, pay: p_s, total: T, budget: B, s_new: minimum NEW share. Per established tier s:
+    last: L_s, watch: w_s, pay: p_s, total: T, budget: B, s_new: minimum NEW share. The budget prices x_s
+    at p_s * Sigma L / T, the rates the Pay LP will need to spend B on capacity T. Per established tier s:
     psi: lower band factor, upper: upper band factor, min_share: minimum share sigma_s of T.
     """
     segs = list(last)
@@ -127,7 +128,8 @@ def solve_plan(last: dict[str, float], watch: dict[str, float], pay: dict[str, f
     if any(lower[s] > upper[s] * last[s] + 1e-9 for s in lower):
         return PlanSolution("INFEASIBLE", {})
     bounds = [(0, None) if s == "NEW" else (lower[s], upper[s] * last[s]) for s in segs]
-    a_ub = [[pay[s] for s in segs]]
+    scale = rate_scale(last, total)
+    a_ub = [[pay[s] * scale for s in segs]]
     b_ub = [budget]
     if "NEW" in segs:
         a_ub.append([-1.0 if s == "NEW" else 0.0 for s in segs])
@@ -137,6 +139,11 @@ def solve_plan(last: dict[str, float], watch: dict[str, float], pay: dict[str, f
     if res.status != 0:
         return PlanSolution("INFEASIBLE", {})
     return PlanSolution("OPTIMAL", {s: float(v) for s, v in zip(segs, res.x)}, float(-res.fun))
+
+
+def rate_scale(last: dict[str, float], total: float) -> float:
+    """Factor Sigma_s L_s / T by which the Pay LP lowers last month's rates when the capacity T grows."""
+    return sum(last.values()) / total
 
 
 def lower_bounds(last: dict[str, float], total: float, psi: dict[str, float],
@@ -151,10 +158,11 @@ def new_share_max(last: dict[str, float], total: float, psi: dict[str, float], m
 
 
 def forecast_topup(impressions: dict[str, float], last: dict[str, float],
-                   protected: list[tuple[str, float, float]]) -> float:
-    """Forecast top-up (slides 9-10): Sigma max(0, F - merit_last * x_s / L_s)."""
-    total = 0.0
+                   protected: list[tuple[str, float, float]], total: float | None = None) -> float:
+    """Forecast top-up: Sigma max(0, F - merit_last * x_s / L_s * Sigma L / T), at the rates scaled for capacity T."""
+    scale = rate_scale(last, total) if total else 1.0
+    topup = 0.0
     for segment, merit_last, floor in protected:
-        forecast_merit = merit_last * impressions[segment] / last[segment]
-        total += max(0.0, floor - forecast_merit)
-    return total
+        forecast_merit = merit_last * impressions[segment] / last[segment] * scale
+        topup += max(0.0, floor - forecast_merit)
+    return topup

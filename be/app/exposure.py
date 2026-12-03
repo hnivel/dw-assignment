@@ -8,7 +8,7 @@ from . import months
 from .db import app_db, run_query, warehouse
 from .modeling import PlanInputs, budget_sweep, new_share_from_dose, sweep
 from .snapshot import approved_run_id, reserve_carry_in
-from .solver import forecast_topup, lower_bounds, new_share_max, solve_plan
+from .solver import forecast_topup, lower_bounds, new_share_max, rate_scale, solve_plan
 
 MILLION = 1_000_000
 TIERS = ("T1", "T2", "T3")
@@ -109,7 +109,7 @@ def create_plan(month_key: int, policy_id: str, policy_version: int, user_id: st
                           inputs.upper, inputs.min_share)
     solve_ms = int((time.monotonic() - began) * 1000)
     optimal = solution.status == "OPTIMAL"
-    topup = forecast_topup(solution.impressions, inputs.last, inputs.protected) if optimal else None
+    topup = forecast_topup(solution.impressions, inputs.last, inputs.protected, inputs.total) if optimal else None
 
     with app_db() as conn:
         n = conn.execute("SELECT count(*) AS n FROM exposure_plan WHERE month_key = %s", (month_key,)).fetchone()["n"]
@@ -132,14 +132,15 @@ def create_plan(month_key: int, policy_id: str, policy_version: int, user_id: st
 
 def _write_segments(plan_id: str, inputs: PlanInputs, planned: dict, floor_ratio: float) -> None:
     lower = lower_bounds(inputs.last, inputs.total, inputs.psi, inputs.min_share)
-    topup = {s: forecast_topup(planned, inputs.last, [p for p in inputs.protected if p[0] == s]) for s in planned}
+    topup = {s: forecast_topup(planned, inputs.last, [p for p in inputs.protected if p[0] == s], inputs.total) for s in planned}
+    scale = rate_scale(inputs.last, inputs.total)
     rows = []
     for s, x in planned.items():
         last, w, p = inputs.last[s], inputs.watch[s], inputs.pay[s]
         rows.append([plan_id, s, _dec(last), _dec(w), _dec(p), _dec(x), _dec(x / last - 1 if last else 0),
                      s != "NEW" and x <= lower[s] + 1e-6, s != "NEW" and x >= inputs.upper[s] * last - 1e-6,
                      Decimal(f"{w * x * MILLION:.3f}"), Decimal(round(p * last * MILLION)),
-                     Decimal(round(p * x * MILLION)), Decimal(round(topup[s])),
+                     Decimal(round(p * scale * x * MILLION)), Decimal(round(topup[s])),
                      s == "T1" and x < floor_ratio * last])
     warehouse().insert("dss_exposure_plan_segment", rows, column_names=[
         "plan_id", "segment_code", "last_impressions_m", "watch_s_per_impression", "pay_vnd_per_impression",
